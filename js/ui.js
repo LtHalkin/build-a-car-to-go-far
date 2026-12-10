@@ -1,5 +1,5 @@
 import { ITEMS, CRATES, SHOP_TABS, RARITIES, RARITY_INDEX, PAINTS, ENGINE_TYPES, rollCrate } from './data.js';
-import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave } from './state.js';
+import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave, redeemCode } from './state.js';
 import * as THREE from 'three';
 import { partIcon, makePart } from './models.js';
 import { crateIcon, makeCrate, Stage } from './crates.js';
@@ -358,6 +358,34 @@ export function openHelp() {
   $('reset-save').addEventListener('click', () => { if (confirm('Erase all progress and start over?')) resetSave(); });
 }
 
+export function openCodes() {
+  const bd = modal(`${head('Codes')}<div class="codes">
+    <p>Got a code? Type it in to claim your reward.</p>
+    <form id="code-form" class="code-row" autocomplete="off">
+      <input id="code-input" type="text" maxlength="32" placeholder="Enter code" spellcheck="false" autocapitalize="off">
+      <button class="btn primary" type="submit">Redeem</button>
+    </form>
+    <div class="code-msg" id="code-msg"></div>
+  </div>`, { cls: 'small' });
+  const input = $('code-input');
+  setTimeout(() => input.focus(), 50);
+  $('code-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const r = redeemCode(input.value);
+    const msg = $('code-msg');
+    msg.className = 'code-msg ' + (r.ok ? 'good' : 'bad');
+    if (r.ok) {
+      msg.innerHTML = `<i class="bolt-ico"></i> +${fmt(r.bolts)} bolts!`;
+      input.value = '';
+      bd.querySelectorAll('.mhead .bolts span').forEach((el) => (el.textContent = fmt(state.bolts)));
+      sfx('coin');
+    } else {
+      msg.textContent = r.msg;
+      sfx('erase');
+    }
+  });
+}
+
 export function showOffline(amount) {
   modal(`<div class="results"><div class="reason">While you were away</div><div class="big" style="font-size:40px">Your crew hauled scrap</div>
     <div class="earned"><i class="bolt-ico"></i>Collected <b>${fmt(amount)}</b></div>
@@ -373,6 +401,7 @@ export function initGarageUi(h) {
   $('btn-inv').addEventListener('click', () => { sfx('click'); openInventory(); });
   $('btn-merge').addEventListener('click', () => { sfx('click'); openMerge(); });
   $('btn-help').addEventListener('click', () => { sfx('click'); openHelp(); });
+  $('btn-codes').addEventListener('click', () => { sfx('click'); openCodes(); });
   $('btn-rotate').addEventListener('click', () => h.rotate());
   $('btn-clear').addEventListener('click', () => { if (state.build.length && confirm('Take every part off the car?')) h.clear(); });
   document.querySelectorAll('.side-btn.tool').forEach((b) => b.addEventListener('click', () => { sfx('click'); h.setTool(b.dataset.tool); }));

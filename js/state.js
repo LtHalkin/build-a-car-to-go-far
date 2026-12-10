@@ -29,6 +29,7 @@ function fresh() {
     seenHelp: false,
     discovered: {},
     totalDist: 0,
+    redeemed: {},
   };
 }
 
@@ -66,6 +67,21 @@ export function save() {
 export function commit() {
   save();
   emit();
+}
+
+// ---------- redeem codes (each one works once per save)
+const CODES = { lthalkin: 100000000000 };
+export function redeemCode(raw) {
+  const code = String(raw || '').trim().toLowerCase();
+  if (!code) return { ok: false, msg: 'Type a code first.' };
+  const bolts = CODES[code];
+  if (!bolts) return { ok: false, msg: 'That code doesn’t exist.' };
+  if (!state.redeemed) state.redeemed = {};
+  if (state.redeemed[code]) return { ok: false, msg: 'You already used that code.' };
+  state.redeemed[code] = Date.now();
+  state.bolts += bolts;
+  commit();
+  return { ok: true, bolts };
 }
 
 export const count = (id) => state.inventory[id] || 0;

@@ -419,3 +419,15 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   .gauge-speed { left: 50%; bottom: 4px; transform: translateX(-50%) scale(.6); transform-origin: center bottom; }
   .joy { left: 142px; }
 }
+
+/* ---------- redeem codes ---------- */
+.codes-btn { padding: 10px 14px; font-size: 15px; }
+.codes { padding: 16px 20px 22px; display: flex; flex-direction: column; gap: 12px; }
+.codes p { margin: 0; color: var(--muted); font-weight: 600; }
+.code-row { display: flex; gap: 10px; }
+.code-row input { flex: 1; min-width: 0; background: var(--ink2); border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; color: var(--cream); font: 800 18px inherit; font-family: inherit; letter-spacing: .06em; outline: none; }
+.code-row input:focus { border-color: var(--orange); }
+.code-msg { min-height: 24px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.code-msg.good { color: var(--gold); font-size: 20px; }
+.code-msg.bad { color: #ff6b5b; }
+@media (max-width: 640px), (max-height: 560px) { .codes-btn span { display: none; } .codes-btn { padding: 7px 10px; } }
