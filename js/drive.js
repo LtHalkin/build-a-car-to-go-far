@@ -147,7 +147,7 @@ export class DriveMode {
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d6, 2.6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
+    this.sun.shadow.mapSize.set(2048, 2048);
     Object.assign(this.sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 260 });
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.04;

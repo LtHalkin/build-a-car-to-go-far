@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, CRATES } from './data.js';
 import { state, GRID, count, addItem, removeItem, commit } from './state.js';
-import { makePart, ghostify, mat, T, envFor, rboxG } from './models.js';
+import { makePart, ghostify, mat, T, envFor, rboxG, bake } from './models.js';
 import { makeCrate } from './crates.js';
 import { makeAvatar } from './avatar.js';
 import { sfx } from './audio.js';
@@ -83,9 +83,22 @@ export class Garage {
     this.scene.add(this.avatar);
 
     this.buildEnvironment();
+    this.bakeStatic();
     this.bindPointer();
     this.bindKeys();
     this.rebuild();
+  }
+
+  // Merge every static mesh of the yard into one mesh per material: the hub is hundreds of
+  // small pieces, and drawing them one by one (twice, with shadows) was the main cost.
+  bakeStatic() {
+    const keep = new Set([this.avatar, this.npc, this.partsGroup, this.plate, this.gridLines]);
+    const isDynamic = (o) => { let d = false; o.traverse((c) => { if (keep.has(c) || c.userData.dynamic || c.isLight || c.isCamera) d = true; }); return d; };
+    const statics = new THREE.Group();
+    statics.name = 'statics';
+    for (const o of [...this.scene.children]) if (!isDynamic(o) && (o.isMesh || o.isGroup || o.type === 'Object3D')) statics.add(o);
+    this.scene.add(statics);
+    bake(statics, [], { vcol: true });
   }
 
   // ------------------------------------------------------------------ world
@@ -121,7 +134,7 @@ export class Garage {
     const sun = new THREE.DirectionalLight(0xffe6c0, 2.6);
     sun.position.set(-30, 45, 22);
     sun.castShadow = true;
-    sun.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
+    sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 140 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
@@ -306,8 +319,10 @@ export class Garage {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.06, 8, 40), new THREE.MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 1.2 }));
       ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.9, z); this.scene.add(ring);
       const crate = makeCrate(c);
+      bake(crate);
       crate.position.set(x, 0.95, z); crate.scale.setScalar(1.25);
       this.scene.add(crate);
+      crate.userData.dynamic = true;
       this.animated.push((t) => { crate.rotation.y = t * 0.5 + i; crate.position.y = 1.0 + Math.sin(t * 1.6 + i) * 0.08; for (const p of crate.userData.glowParts) p.material.emissiveIntensity = 1.6 + Math.sin(t * 4 + i) * 0.7; });
       // price tag
       const tag = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), new THREE.MeshBasicMaterial({ map: signTexture(c.name.replace(' Crate', '').toUpperCase(), `${fmt(c.price)} BOLTS`, '#1b1f2a', `#${new THREE.Color(c.color).getHexString()}`, 384, 120) }));
@@ -328,6 +343,7 @@ export class Garage {
     const ram = this.box(1.4, 1.2, 1.2, dark, x, 3.5, z, { collide: false });
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.4, 20, 12), new THREE.MeshStandardMaterial({ color: 0xbf73ff, emissive: 0x9a40ff, emissiveIntensity: 2 }));
     core.position.set(x, 1.2, z); this.scene.add(core);
+    ram.userData.dynamic = true; core.userData.dynamic = true;
     this.animated.push((t) => { ram.position.y = 3.3 + Math.sin(t * 2) * 0.5; core.scale.setScalar(1 + Math.sin(t * 5) * 0.12); });
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 1.1), new THREE.MeshStandardMaterial({ map: signTexture('MERGE', '3 ENGINES → 1 RARER', '#1b1f2a', '#bf73ff'), roughness: 0.6 }));
     sign.position.set(x, 5.6, z + 0.6); this.scene.add(sign);
@@ -418,7 +434,7 @@ export class Garage {
       const x = -32 + i * 9, z = 28;
       this.cyl(0.06, 6, pole, x, 3, z, { seg: 6, collide: false });
       const f = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1, 8, 1), new THREE.MeshStandardMaterial({ color: flagCols[i % 4], side: THREE.DoubleSide, roughness: 0.7 }));
-      f.position.set(x + 0.8, 5.4, z); this.scene.add(f);
+      f.position.set(x + 0.8, 5.4, z); f.userData.dynamic = true; this.scene.add(f);
       const base = f.geometry.attributes.position.array.slice();
       this.animated.push((t) => {
         const p = f.geometry.attributes.position;
@@ -618,7 +634,10 @@ export class Garage {
   }
 
   rebuild(popKey) {
-    for (const [, m] of this.meshes) this.partsGroup.remove(m);
+    for (const [, m] of this.meshes) {
+      this.partsGroup.remove(m);
+      m.traverse((o) => { if (o.isMesh && o.geometry.userData.merged) o.geometry.dispose(); });
+    }
     this.meshes.clear();
     this.partColliders = [];
     const has = new Set(state.build.map((p) => key(p.x, p.y, p.z)));
@@ -635,6 +654,8 @@ export class Garage {
         if (left && !right) wg.position.x = -0.1; else if (right && !left) wg.position.x = 0.1;
       }
       if (m.userData.cellKey === popKey) { m.scale.setScalar(0.6); m.userData.pop = 0; }
+      bake(m);
+      m.traverse((o) => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.userData.merged = true; });
       this.partsGroup.add(m);
       this.meshes.set(m.userData.cellKey, m);
       this.partColliders.push({ minX: p.x - 0.5, maxX: p.x + 0.5, minY: LIFT + p.y, maxY: LIFT + p.y + 1, minZ: p.z - 0.5, maxZ: p.z + 0.5 });

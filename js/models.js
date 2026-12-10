@@ -124,8 +124,21 @@ function prepGeo(g) {
   ng.clearGroups();
   return ng;
 }
+// Plain-coloured materials can share one draw call: the colour moves into the vertices and
+// every such mesh with the same finish merges into a single batch.
+const vcMats = new Map();
+function plainKey(m) {
+  if (!m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.map || m.normalMap || m.vertexColors || m.transparent || m.alphaTest) return null;
+  if (m.emissiveIntensity > 0 && (m.emissive.r || m.emissive.g || m.emissive.b)) return null;
+  return `${m.roughness.toFixed(2)}|${m.metalness.toFixed(2)}|${m.flatShading ? 1 : 0}|${m.side}`;
+}
+function vcMaterial(k, m) {
+  if (!vcMats.has(k)) vcMats.set(k, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: m.roughness, metalness: m.metalness, flatShading: m.flatShading, side: m.side }));
+  return vcMats.get(k);
+}
 // Merge every mesh under `node` (excluding subtrees whose name is in `skip`) into one mesh per material.
-export function bake(node, skip = ['wheel', 'flame', 'spin', 'glow']) {
+// With { vcol: true }, plain-coloured materials are merged further by finish (see above).
+export function bake(node, skip = ['wheel', 'flame', 'spin', 'glow'], opts = {}) {
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
   const buckets = new Map();
@@ -137,8 +150,15 @@ export function bake(node, skip = ['wheel', 'flame', 'spin', 'glow']) {
         const g = prepGeo(ch.geometry);
         _m.multiplyMatrices(inv, ch.matrixWorld);
         g.applyMatrix4(_m);
-        const k = ch.material.uuid;
-        if (!buckets.has(k)) buckets.set(k, { m: ch.material, list: [] });
+        const pk = opts.vcol ? plainKey(ch.material) : null;
+        let k = ch.material.uuid, m = ch.material;
+        if (pk) {
+          k = 'vc:' + pk; m = vcMaterial(pk, ch.material);
+          const c = ch.material.color, n = g.attributes.position.count, a = new Float32Array(n * 3);
+          for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+          g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+        }
+        if (!buckets.has(k)) buckets.set(k, { m, list: [] });
         buckets.get(k).list.push(g);
         remove.push(ch);
       } else walk(ch);
@@ -159,7 +179,7 @@ export function bake(node, skip = ['wheel', 'flame', 'spin', 'glow']) {
   const targets = [];
   const find = (o) => { for (const ch of o.children) { if (skip.includes(ch.name)) targets.push(ch); else find(ch); } };
   find(node);
-  for (const t of targets) bake(t, skip);
+  for (const t of targets) bake(t, skip, opts);
   return node;
 }
 // ---------- parts ----------

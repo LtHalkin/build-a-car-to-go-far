@@ -422,7 +422,7 @@ export function makeLandmark(L) {
     for (const [z, x] of [[-3, -1.6], [-3, 1.6], [4, -1.6], [4, 1.6]]) add(g, CYL(0.35, 0.25, 6, 8), bone, x, 3, z);
     add(g, BOX(4, 0.6, 1.2), mat(0xffffff, { map: signTex('DINO BONES', '#3a2a20', '#f0e6d2') }), 4, 1.2, 0, 0, -Math.PI / 2, 0);
   }
-  bake(g, ['spin']);
+  bake(g, ['spin'], { vcol: true });
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   g.userData.animate = (t) => { for (const f of spin) f(t); };
   return g;

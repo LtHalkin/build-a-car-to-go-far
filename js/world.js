@@ -18,7 +18,8 @@ export { heightAt, WATER } from './terrain.js';
 const SEG_HI = 48;
 const SMALL_PROPS = new Set(['flowers', 'deadbush', 'skull', 'bush', 'log', 'snowman']);
 // share of a chunk's props drawn at each ring: everything near, the big ones thinned further out
-const propShare = (ring, small) => (ring <= 1 ? 1 : small ? 0 : ring === 2 ? 0.7 : 0.35);
+const TALL_PROPS = new Set(['tree', 'pine', 'snowpine', 'cactus']);
+const propShare = (ring, small, tall) => (ring <= 1 ? 1 : small ? 0 : ring === 2 ? 0.7 : tall ? 0.35 : 0);
 const segFor = (ring) => (ring <= 1 ? 48 : ring === 2 ? 24 : 16);
 const VIEW_CHUNKS = 3;
 const C = new THREE.Color();
@@ -168,6 +169,7 @@ export class World {
       const im = new THREE.InstancedMesh(propGeometry(type), propMaterial(), list.length);
       im.userData.full = list.length;
       im.userData.small = SMALL_PROPS.has(type);
+      im.userData.tall = TALL_PROPS.has(type);
       list.forEach((p, i) => {
         qq.setFromAxisAngle(up, p.rot);
         const s = p.sc;
@@ -360,7 +362,7 @@ export class World {
         p.position.set(x, (top + bot) / 2, z); g.add(p);
       }
     }
-    bake(g, []);
+    bake(g, [], { vcol: true });
     return g;
   }
 
@@ -398,7 +400,7 @@ export class World {
     if (N.kind === 'town') {
       const town = new THREE.Group();
       for (const b of N.buildings) town.add(makeBuilding(b));
-      bake(town, []);
+      bake(town, [], { vcol: true });
       g.add(town);
       // street lamps are instanced so a single one can be knocked over
       if (N.lamps.length) {
@@ -479,7 +481,10 @@ export class World {
       const ring = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz));
       if (ring !== c.ring) {
         c.ring = ring;
-        for (const im of c.props.children) if (im.isInstancedMesh) im.count = Math.ceil(im.userData.full * propShare(ring, im.userData.small));
+        for (const im of c.props.children) if (im.isInstancedMesh) {
+          im.count = Math.ceil(im.userData.full * propShare(ring, im.userData.small, im.userData.tall));
+          im.visible = im.count > 0;
+        }
       }
       if (Math.hypot((cx + 0.5) * CHUNK - px, (cz + 0.5) * CHUNK - pz) > (VIEW_CHUNKS + 1.6) * CHUNK) {
         dispose(c.props); this.root.remove(c.props);
@@ -619,6 +624,18 @@ function makeSignpost(title, sub, star, big) {
 
 // ------------------------------------------------------------------ traffic
 const SPEED = { highway: 22, road: 15, dirt: 9 };
+// traffic models are merged once per look and then cloned (clones share geometry)
+const trafficModels = new Map();
+function trafficModel(seed) {
+  const k = seed % 40;
+  if (!trafficModels.has(k)) {
+    const m = makeTrafficCar(k);
+    bake(m, [], { vcol: true });
+    m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.geometry.userData.shared = true; } });
+    trafficModels.set(k, m);
+  }
+  return trafficModels.get(k);
+}
 class Traffic {
   constructor(world) {
     this.world = world;
@@ -642,8 +659,7 @@ class Traffic {
       const d = Math.hypot(e.xs[n] - px, e.zs[n] - pz);
       if (d < 140 || d > 420) continue;
       if (e.bridges.some(([a, b]) => n >= a && n <= b)) continue;
-      const mesh = makeTrafficCar(this.seed++);
-      mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      const mesh = trafficModel(this.seed++).clone();
       this.world.root.add(mesh);
       const car = { mesh, e, s, dir: Math.random() < 0.5 ? 1 : -1, v: SPEED[e.type], vmax: SPEED[e.type] * (0.85 + Math.random() * 0.3), stop: 0, box: { x: 0, y0: 0, z: 0, hx: mesh.userData.width / 2, hz: mesh.userData.len / 2, h: mesh.userData.height, c: 1, s: 0, r: mesh.userData.len / 2 + 0.5, traffic: true } };
       this.cars.push(car);
