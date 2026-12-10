@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Buildcar: Dust Road Garage</title>
+  <meta name="description" content="Bolt together a car from scrap, fill the tank and see how far down the desert road it can go." />
+  <meta name="theme-color" content="#1b1f2a" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="loading"><div class="logo">BUILDCAR</div><div class="sub">warming up the garage…</div></div>
+
+  <!-- ===================== GARAGE ===================== -->
+  <div id="garage-ui" class="ui" hidden>
+    <header class="topbar">
+      <div class="brand"><span class="logo">BUILDCAR</span><span class="tag">dust road garage</span></div>
+      <div class="pills">
+        <div class="pill bolts" title="Bolts"><i class="bolt-ico"></i><span id="bolts">0</span></div>
+        <div class="pill best" title="Best distance">BEST <span id="best">0 m</span></div>
+        <button class="pill icon-btn" id="btn-help" title="How to play">?</button>
+        <button class="pill icon-btn" id="btn-mute" title="Sound">♪</button>
+      </div>
+      <button class="btn-drive" id="btn-drive">DRIVE <span>▶</span></button>
+    </header>
+
+    <nav class="sidemenu">
+      <button class="side-btn" id="btn-shop"><span class="ico">🛒</span>Shop</button>
+      <button class="side-btn" id="btn-inv"><span class="ico">📦</span>Parts</button>
+      <button class="side-btn" id="btn-merge"><span class="ico">⇧</span>Merge</button>
+      <div class="sep"></div>
+      <button class="side-btn tool on" data-tool="build" title="Build (B)"><span class="ico">🔧</span>Build</button>
+      <button class="side-btn tool" data-tool="erase" title="Remove (E)"><span class="ico">✖</span>Remove</button>
+      <button class="side-btn tool" data-tool="paint" title="Paint (P)"><span class="ico">🎨</span>Paint</button>
+      <button class="side-btn" id="btn-rotate" title="Rotate (R)"><span class="ico">⟳</span>Rotate</button>
+      <button class="side-btn danger" id="btn-clear" title="Return every part to your inventory"><span class="ico">⌫</span>Clear</button>
+    </nav>
+
+    <aside class="stats" id="stats"></aside>
+
+    <div class="paintbar" id="paintbar" hidden></div>
+
+    <div class="hotbar-wrap">
+      <div class="hint" id="hint">Click to place · right-click to remove · drag to orbit · R rotates</div>
+      <div class="hotbar" id="hotbar"></div>
+    </div>
+  </div>
+
+  <!-- ===================== DRIVE HUD ===================== -->
+  <div id="drive-ui" class="ui" hidden>
+    <div class="hud-top">
+      <div class="hud-chip dist" id="hud-dist">0 m</div>
+      <div class="hud-chip earn"><i class="bolt-ico"></i><span id="hud-earn">+0</span></div>
+    </div>
+    <button class="hud-return" id="btn-return">END RUN</button>
+    <div class="hud-air" id="hud-air"></div>
+    <div class="hud-msg" id="hud-msg"></div>
+
+    <div class="gauge-speed">
+      <div class="dial"><div class="needle" id="hud-needle"></div><div class="hub"></div>
+        <span class="tick t0">0</span><span class="tick t1">100</span><span class="tick t2">200</span><span class="tick t3">300</span>
+      </div>
+      <div class="readout"><b id="hud-speed">0</b><small>km/h</small></div>
+    </div>
+
+    <div class="gauges-right">
+      <div class="fuel" id="hud-fuel"><div class="fuel-inner"><span>FUEL</span><b id="hud-fuel-txt">0 L</b></div></div>
+      <div class="bar"><label>HULL</label><div class="track"><div id="hud-health-bar"></div></div></div>
+      <div class="bar boost" id="hud-boost-wrap"><label>BOOST</label><div class="track"><div id="hud-boost-bar"></div></div></div>
+    </div>
+
+    <div class="hud-keys">W / ↑ gas · S / ↓ brake · A D steer · Shift boost · <span id="hud-flip">R flip</span> · Esc end</div>
+
+    <div class="touch">
+      <div class="touch-l">
+        <button data-touch="left">◀</button><button data-touch="right">▶</button>
+      </div>
+      <div class="touch-r">
+        <button data-touch="flip" class="small">FLIP</button>
+        <button data-touch="boost" class="small">BOOST</button>
+        <button data-touch="brake">BRAKE</button><button data-touch="gas" class="gas">GAS</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toasts"></div>
+
+  <noscript>Buildcar needs JavaScript and WebGL.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
