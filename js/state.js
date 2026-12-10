@@ -77,7 +77,7 @@ export const adminNum = (k) => (state.admin && state.adminOpts && +state.adminOp
 export const gameSpeed = () => adminNum('speed');
 
 // ---------- redeem codes (each one works once per save)
-const CODES = { lthalkin: 100000000000 };
+const CODES = { lthalkin: 100000000000, starter: 10000 };
 export function redeemCode(raw) {
   const code = String(raw || '').trim().toLowerCase();
   if (!code) return { ok: false, msg: 'Type a code first.' };
