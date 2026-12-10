@@ -346,7 +346,7 @@ export function openHelp() {
   modal(`${head('How to play')}<div class="help">
     <ol>
       <li><b>Walk the garage.</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> run, <kbd>Space</kbd> jump. Drag (or <kbd>Q</kbd>/<kbd>Z</kbd>) to turn the camera, scroll to zoom. Walk up to the shop counter, crates, merge bench or car and press <kbd>E</kbd>.</li>
-      <li><b>Build.</b> Pick a part in the hotbar (<kbd>1</kbd>–<kbd>9</kbd>) and click the build pad to bolt it on. <kbd>R</kbd> rotates, right-click or <kbd>X</kbd> removes, <kbd>P</kbd> paints. Parts must touch each other, starting from the seat.</li>
+      <li><b>Build.</b> Pick a part in the hotbar (<kbd>1</kbd>–<kbd>9</kbd>) and click the build pad to bolt it on. <kbd>R</kbd> rotates, <kbd>B</kbd> builds, <kbd>F</kbd> or right-click removes, <kbd>P</kbd> paints. Parts must touch each other, starting from the seat.</li>
       <li><b>Every car needs</b> a seat, an engine, fuel and wheels. Wheels ahead of the centre of the car steer.</li>
       <li><b>Drive.</b> <kbd>W</kbd> gas, <kbd>S</kbd> brake / reverse, <kbd>A</kbd><kbd>D</kbd> steer, <kbd>Space</kbd> handbrake drift, <kbd>Shift</kbd> boosters, <kbd>C</kbd> camera, <kbd>R</kbd> flip back over. The run ends when the tank is dry, the hull is wrecked, you sink, or you stay flipped.</li>
       <li><b>The long road.</b> One road runs north through zone after zone: dust flats, red mesas, meadows, pine forest, lake country, frost peaks and beyond. Your distance is how far along the road you get. There's no fuel on the road, so the tank you build with is all you get. Grab bolts on the way, find landmarks (<b>?</b> on the map) for +300, and mind the traffic.</li>
@@ -486,7 +486,7 @@ export function initGarageUi(h) {
 export function setToolUi(tool) {
   document.querySelectorAll('.side-btn.tool').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
   $('paintbar').hidden = tool !== 'paint';
-  $('hint').textContent = tool === 'erase' ? 'Click a part to take it off' : tool === 'paint' ? 'Pick a colour, then click frame, seats or wings' : 'WASD walk · click to place · right-click to remove · R rotates · E interact';
+  $('hint').textContent = tool === 'erase' ? 'Click a part to take it off · B to build again' : tool === 'paint' ? 'Pick a colour, then click frame, seats or wings' : 'WASD walk · click to place · B build · F remove · R rotates · E interact';
 }
 
 export function renderTopbar(spec) {

@@ -124,8 +124,8 @@ function boot() {
     if (e.code === 'Escape' && ui.modalOpen()) { ui.closeModal(); return; }
     if (ui.modalOpen()) return;
     if (e.code === 'KeyR') garage.rotate();
-    else if (e.code === 'KeyE' || e.code === 'KeyF') garage.interact();
-    else if (e.code === 'KeyX') { garage.setTool('erase'); ui.setToolUi('erase'); }
+    else if (e.code === 'KeyE') garage.interact();
+    else if (e.code === 'KeyF' || e.code === 'KeyX') { garage.setTool('erase'); ui.setToolUi('erase'); }
     else if (e.code === 'KeyP') { garage.setTool('paint'); ui.setToolUi('paint'); }
     else if (e.code === 'KeyB') { garage.setTool('build'); ui.setToolUi('build'); }
     else if (e.code === 'Enter') startDrive();
