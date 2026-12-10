@@ -39,7 +39,7 @@
       <button class="side-btn" id="btn-merge"><span class="ico">⇧</span>Merge</button>
       <div class="sep"></div>
       <button class="side-btn tool on" data-tool="build" title="Build (B)"><span class="ico">🔧</span>Build</button>
-      <button class="side-btn tool" data-tool="erase" title="Remove (E)"><span class="ico">✖</span>Remove</button>
+      <button class="side-btn tool" data-tool="erase" title="Remove (X)"><span class="ico">✖</span>Remove</button>
       <button class="side-btn tool" data-tool="paint" title="Paint (P)"><span class="ico">🎨</span>Paint</button>
       <button class="side-btn" id="btn-rotate" title="Rotate (R)"><span class="ico">⟳</span>Rotate</button>
       <button class="side-btn danger" id="btn-clear" title="Return every part to your inventory"><span class="ico">⌫</span>Clear</button>
@@ -49,8 +49,18 @@
 
     <div class="paintbar" id="paintbar" hidden></div>
 
+    <div class="prompt" id="prompt" hidden><kbd>E</kbd><span id="prompt-txt"></span></div>
+
+    <div class="hub-touch" id="hub-touch">
+      <div class="joy" id="joy"><div class="knob" id="joy-knob"></div></div>
+      <div class="hub-btns">
+        <button id="t-use" class="use" hidden>USE</button>
+        <button id="t-jump">JUMP</button>
+      </div>
+    </div>
+
     <div class="hotbar-wrap">
-      <div class="hint" id="hint">Click to place · right-click to remove · drag to orbit · R rotates</div>
+      <div class="hint" id="hint">WASD walk · drag to look · click to place · right-click to remove</div>
       <div class="hotbar" id="hotbar"></div>
     </div>
   </div>

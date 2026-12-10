@@ -1,6 +1,8 @@
 import { ITEMS, CRATES, SHOP_TABS, RARITIES, RARITY_INDEX, PAINTS, ENGINE_TYPES, rollCrate } from './data.js';
 import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave } from './state.js';
-import { partIcon, crateIcon } from './models.js';
+import * as THREE from 'three';
+import { partIcon, makePart } from './models.js';
+import { crateIcon, makeCrate, Stage } from './crates.js';
 import { sfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,41 +39,103 @@ function modal(html, { cls = '', onClose, dismiss = true } = {}) {
 }
 const head = (title, extra = '') => `<div class="mhead"><h2>${title}</h2><div class="grow"></div>${extra}<div class="pill bolts"><i class="bolt-ico"></i><span>${fmt(state.bolts)}</span></div><button class="xbtn" data-close>×</button></div>`;
 
-function statsFor(d) {
-  const s = [];
-  if (d.cat === 'engine') s.push([fmt(d.hp), 'horsepower'], [`${d.fuelUse}`, 'L / sec'], [d.weight, 'weight']);
-  else if (d.cat === 'wheel') s.push([d.grip.toFixed(2), 'road grip'], [d.offroad.toFixed(2), 'sand grip'], [`${(d.r * 2).toFixed(1)}m`, 'diameter']);
-  else if (d.cat === 'fuel') s.push([`${d.cap} L`, 'capacity'], [d.weight, 'weight'], [d.dur, 'durability']);
-  else if (d.cat === 'booster') s.push([`${fmt(d.thrust / 1000)} kN`, 'thrust'], [`${d.burn}s`, 'burn'], [d.weight, 'weight']);
-  else if (d.cat === 'wing') s.push([`${d.area} m²`, 'lift area'], [d.weight, 'weight'], [d.dur, 'durability']);
-  else s.push([count(d.id), 'owned'], [d.weight, 'weight'], [d.dur, 'durability']);
-  if (d.cat !== 'frame' && d.cat !== 'seat') s.push([count(d.id), 'owned']);
-  return `<div class="statgrid">${s.slice(0, 6).map(([b, l]) => `<div><b>${b}</b><span>${l}</span></div>`).join('')}</div>`;
+// ---------------------------------------------------------------- SHOP
+const TAB_ICON = { crates: '📦', frame: '🧱', wheel: '🛞', fuel: '⛽', extras: '🚀' };
+const TAB_BLURB = {
+  crates: 'Every engine comes out of a crate. Rarer crates hold bigger engines.',
+  frame: 'Blocks hold your car together. Heavier metals take more punishment.',
+  wheel: 'Bigger wheels roll over rough ground. Grip decides how hard you can corner.',
+  fuel: 'More fuel means a longer run, but every litre adds weight.',
+  extras: 'Seats, rockets and wings for the serious distance chaser.',
+};
+const CRATE_FLAVOR = {
+  rusty: 'Pulled out of a ditch. Smells of oil and old lawnmowers.',
+  workshop: 'A tidy steel toolbox from the corner garage.',
+  tuner: 'Carbon case with neon trim. Street racers swear by it.',
+  pro: 'Armoured shipping crate for race-team hardware.',
+  racing: 'Flight case straight off a pit-lane trolley.',
+  legend: 'A gold-banded chest. Nobody knows who packed it.',
+};
+const tierOf = (d) => {
+  if (d.cat === 'engine') return RARITY_INDEX[d.rarity];
+  const p = d.price;
+  return p < 60 ? 0 : p < 800 ? 1 : p < 6000 ? 2 : p < 25000 ? 3 : 4;
+};
+// stat bars: value, max across the category, label, display
+const STAT_DEFS = {
+  frame: [['hp', 'Toughness'], ['weight', 'Weight', true]],
+  wheel: [['grip', 'Road grip'], ['offroad', 'Sand grip'], ['r', 'Size'], ['hp', 'Toughness']],
+  fuel: [['cap', 'Capacity'], ['weight', 'Weight', true], ['hp', 'Toughness']],
+  seat: [['hp', 'Toughness'], ['weight', 'Weight', true]],
+  booster: [['thrust', 'Thrust'], ['burn', 'Burn time'], ['weight', 'Weight', true]],
+  wing: [['area', 'Lift'], ['weight', 'Weight', true], ['hp', 'Toughness']],
+  engine: [['hp', 'Power'], ['fuelUse', 'Thirst', true], ['weight', 'Weight', true]],
+};
+const catMax = {};
+function maxOf(cat, k) {
+  const key = cat + k;
+  if (!(key in catMax)) catMax[key] = Math.max(...Object.values(ITEMS).filter((d) => d.cat === cat).map((d) => d[k] || 0));
+  return catMax[key] || 1;
+}
+function statBars(d) {
+  const defs = STAT_DEFS[d.cat] || [];
+  return `<div class="sbars">${defs.map(([k, label, inv]) => {
+    const v = d[k] || 0;
+    const m = maxOf(d.cat, k);
+    const pct = d.cat === 'engine' && k === 'hp' ? Math.sqrt(v / m) : v / m;
+    const shown = k === 'thrust' ? `${fmt(v / 1000)} kN` : k === 'cap' ? `${v} L` : k === 'r' ? `${(v * 2).toFixed(1)} m` : k === 'burn' ? `${v}s` : k === 'area' ? `${v} m²` : k === 'fuelUse' ? `${v} L/s` : k === 'grip' || k === 'offroad' ? v.toFixed(2) : fmt(v);
+    return `<div class="sbar ${inv ? 'inv' : ''}"><span>${label}</span><div class="tr"><i style="width:${Math.max(4, Math.min(100, pct * 100)).toFixed(0)}%"></i></div><b>${shown}</b></div>`;
+  }).join('')}</div>`;
 }
 
-// ---------------------------------------------------------------- SHOP
 let shopTab = 'crates';
 let shopSel = null;
 let shopQty = 1;
-export function openShop(tab) {
-  if (tab) shopTab = tab;
+let shopEl = null;
+let stage = null;
+let stageKey = '';
+export function openShop(tab, sel) {
+  if (tab) { shopTab = tab; shopSel = sel || null; shopQty = 1; }
   renderShop();
+}
+function restockText() {
+  const left = Math.max(0, state.restockAt - Date.now());
+  return `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
 }
 function renderShop() {
   checkRestock();
-  const tabs = SHOP_TABS.map((t) => `<button class="tab ${t.id === shopTab ? 'on' : ''}" data-tab="${t.id}">${t.name}</button>`).join('');
-  let grid = '';
+  if (!shopEl || !shopEl.isConnected) {
+    shopEl = modal(`${head('Parts Shop', '<div class="restock-pill">Restock in <b id="restock">0:00</b></div>')}
+      <div class="shop">
+        <nav class="rail" id="shop-rail"></nav>
+        <div class="grid-scroll" id="shop-grid"></div>
+        <div class="detail" id="shop-detail"><div class="stagebox" id="stagebox"><canvas id="stage"></canvas><div class="rar-tag" id="rar-tag"></div></div><div id="detail-info" class="detail-info"></div></div>
+      </div>`, { cls: 'shop-modal' });
+    stage = new Stage($('stage'));
+    stageKey = '';
+    stage.start();
+    $('restock').textContent = restockText();
+  }
+  shopEl.querySelector('.mhead .bolts span').textContent = fmt(state.bolts);
+  $('shop-rail').innerHTML = SHOP_TABS.map((t) => `<button class="rail-btn ${t.id === shopTab ? 'on' : ''}" data-tab="${t.id}"><span class="ico">${TAB_ICON[t.id] || '•'}</span><span>${t.name}</span></button>`).join('');
+  shopEl.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { shopTab = b.dataset.tab; shopSel = null; shopQty = 1; sfx('click'); renderShop(); $('shop-grid').scrollTop = 0; }));
+  let grid = `<div class="blurb">${TAB_BLURB[shopTab] || ''}</div>`;
   if (shopTab === 'crates') {
     if (!shopSel || !CRATES.find((c) => c.id === shopSel)) shopSel = CRATES[0].id;
-    const left = Math.max(0, state.restockAt - Date.now());
-    grid += `<h4>Engine crates <span class="restock" id="restock">Restock ${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}</span></h4><div class="cards">`;
+    grid += '<div class="crate-cards">';
     for (const c of CRATES) {
       const stock = state.crates[c.id];
-      grid += `<button class="card ${c.id === shopSel ? 'sel' : ''} ${state.bolts < c.price ? 'cant' : ''}" data-sel="${c.id}">
-        <img src="${crateIcon(c)}" alt=""><div class="nm">${c.name}</div>
-        <div class="foot"><span class="price"><i class="bolt-ico"></i>${fmt(c.price)}</span><span class="sub ${stock ? '' : 'stock-out'}">${stock} left</span></div></button>`;
+      const col = hex(c.color);
+      const best = c.odds.reduce((a, o) => (ENGINE_TYPES.findIndex((t) => t.id === o[0]) * 5 + RARITY_INDEX[o[1]] > ENGINE_TYPES.findIndex((t) => t.id === a[0]) * 5 + RARITY_INDEX[a[1]] ? o : a));
+      const bt = ENGINE_TYPES.find((t) => t.id === best[0]), br = RARITIES[RARITY_INDEX[best[1]]];
+      grid += `<button class="ccard ${c.id === shopSel ? 'sel' : ''} ${state.bolts < c.price ? 'cant' : ''} ${stock ? '' : 'out'}" data-sel="${c.id}" style="--c:${col}">
+        <div class="glow"></div><img src="${crateIcon(c)}" alt="">
+        <div class="nm">${c.name}</div>
+        <div class="best">up to <b style="color:${br.color}">${br.name} ${bt.name}</b></div>
+        <div class="stock"><i style="width:${(stock / c.stock) * 100}%"></i></div>
+        <div class="foot"><span class="price"><i class="bolt-ico"></i>${fmt(c.price)}</span><span class="sub">${stock ? `${stock}/${c.stock} left` : 'SOLD OUT'}</span></div></button>`;
     }
-    grid += '</div><p class="note">Crates contain one random engine. Stock refills every 5 minutes. Got three of the same engine? Merge them into a rarer one.</p>';
+    grid += '</div>';
   } else {
     const t = SHOP_TABS.find((x) => x.id === shopTab);
     const items = Object.values(ITEMS).filter((d) => t.cats.includes(d.cat));
@@ -80,24 +144,22 @@ function renderShop() {
     for (const g of groups) {
       grid += `<h4>${g}</h4><div class="cards">`;
       for (const d of items.filter((x) => x.group === g)) {
-        grid += `<button class="card ${d.id === shopSel ? 'sel' : ''} ${state.bolts < d.price ? 'cant' : ''}" data-sel="${d.id}">
+        const tr = RARITIES[tierOf(d)];
+        grid += `<button class="card tier${tierOf(d)} ${d.id === shopSel ? 'sel' : ''} ${state.bolts < d.price ? 'cant' : ''}" data-sel="${d.id}" style="--c:${tr.color}">
           ${count(d.id) ? `<span class="owned">×${count(d.id)}</span>` : ''}
-          <img src="${partIcon(d.id)}" alt=""><div class="nm">${d.name}</div>
+          <img src="${partIcon(d.id)}" alt="" loading="lazy"><div class="nm">${esc(d.name)}</div>
           <div class="foot"><span class="price"><i class="bolt-ico"></i>${fmt(d.price)}</span></div></button>`;
       }
       grid += '</div>';
     }
   }
-  const bd = modal(`${head('Shop')}<div class="tabs">${tabs}</div><div class="mbody"><div class="grid-scroll" id="shop-grid">${grid}</div><div class="detail" id="shop-detail"></div></div>`);
-  bd.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { shopTab = b.dataset.tab; shopSel = null; shopQty = 1; sfx('click'); renderShop(); }));
-  bd.querySelectorAll('[data-sel]').forEach((b) => b.addEventListener('click', () => {
+  const gridEl = $('shop-grid');
+  gridEl.innerHTML = grid;
+  gridEl.querySelectorAll('[data-sel]').forEach((b) => b.addEventListener('click', () => {
     shopSel = b.dataset.sel; shopQty = 1; sfx('click');
-    bd.querySelectorAll('[data-sel]').forEach((x) => x.classList.toggle('sel', x === b));
+    gridEl.querySelectorAll('[data-sel]').forEach((x) => x.classList.toggle('sel', x === b));
     renderDetail();
   }));
-  const gridEl = $('shop-grid');
-  if (renderShop._scroll && renderShop._tab === shopTab) gridEl.scrollTop = renderShop._scroll;
-  gridEl.addEventListener('scroll', () => { renderShop._scroll = gridEl.scrollTop; renderShop._tab = shopTab; });
   renderDetail();
 }
 
@@ -105,41 +167,54 @@ function maxAffordable(price, cap = 999) {
   return Math.max(1, Math.min(cap, Math.floor(state.bolts / Math.max(1, price))));
 }
 
+function showOnStage(k, make, opts) {
+  if (!stage || stageKey === k) return;
+  stageKey = k;
+  stage.endSequence();
+  stage.setObject(make(), opts);
+}
+
 function renderDetail() {
-  const el = $('shop-detail');
+  const el = $('detail-info');
   if (!el) return;
+  const tag = $('rar-tag');
   if (shopTab === 'crates') {
     const c = CRATES.find((x) => x.id === shopSel);
+    showOnStage(`crate:${c.id}`, () => makeCrate(c), { zoom: 4.2, y: 0.55, ring: c.color });
+    tag.textContent = 'ENGINE CRATE'; tag.style.background = hex(c.color);
     const stock = state.crates[c.id];
     const total = c.odds.reduce((s, o) => s + o[2], 0);
-    const odds = c.odds.map(([t, r, w]) => {
+    const odds = [...c.odds].sort((a, b) => b[2] - a[2]).map(([t, r, w]) => {
       const rr = RARITIES[RARITY_INDEX[r]];
       const tt = ENGINE_TYPES.find((x) => x.id === t);
-      return `<div><span style="color:${rr.color}">${rr.name} ${tt.name}</span><b>${((w / total) * 100).toFixed(w / total < 0.02 ? 1 : 0)}%</b></div>`;
+      const pct = (w / total) * 100;
+      return `<div class="odd" style="--c:${rr.color}"><i style="width:${Math.max(2, pct)}%"></i><span>${rr.name} ${tt.name}</span><b>${pct.toFixed(pct < 2 ? 1 : 0)}%</b></div>`;
     }).join('');
-    const qOpts = [1, 3, 5];
     const maxQ = Math.min(stock, Math.floor(state.bolts / c.price));
     if (shopQty === 'max') shopQty = Math.max(1, maxQ);
     const q = Math.max(1, Math.min(shopQty, Math.max(1, stock)));
     const canBuy = stock >= q && state.bolts >= c.price * q && stock > 0;
-    el.innerHTML = `<img src="${crateIcon(c)}" alt=""><h3>${c.name}</h3><div class="cat">Engine crate · ${stock} in stock</div>
+    el.innerHTML = `<h3>${c.name}</h3><div class="flavor">${CRATE_FLAVOR[c.id] || ''}</div>
       <div class="odds">${odds}</div>
-      <div class="qty">${qOpts.map((n) => `<button data-q="${n}" class="${q === n ? 'on' : ''}">×${n}</button>`).join('')}<button data-q="max">Max</button></div>
-      <div class="qty-show">${q}</div>
-      <button class="buy" id="buy" ${canBuy ? '' : 'disabled'}>${stock ? `Open ${q}` : 'Sold out'} <i class="bolt-ico"></i>${fmt(c.price * q)}</button>`;
-    el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { shopQty = b.dataset.q === 'max' ? Math.max(1, maxQ) : +b.dataset.q; renderDetail(); }));
+      <div class="qty">${[1, 3, 5].map((n) => `<button data-q="${n}" class="${q === n ? 'on' : ''}" ${n > stock ? 'disabled' : ''}>×${n}</button>`).join('')}<button data-q="max">Max</button></div>
+      <button class="buy" id="buy" ${canBuy ? '' : 'disabled'}>${stock ? `Open ${q > 1 ? q : ''}` : 'Sold out'} <i class="bolt-ico"></i>${fmt(c.price * q)}</button>
+      ${!canBuy && stock ? `<div class="short">Need ${fmt(c.price * q - state.bolts)} more bolts</div>` : ''}`;
+    el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { shopQty = b.dataset.q === 'max' ? Math.max(1, maxQ) : +b.dataset.q; sfx('click'); renderDetail(); }));
     $('buy').addEventListener('click', () => buyCrate(c, q));
     return;
   }
   const d = ITEMS[shopSel];
+  const tr = RARITIES[tierOf(d)];
+  showOnStage(`part:${d.id}`, () => makePart(d.id), { zoom: d.cat === 'wing' ? 5.4 : d.cat === 'wheel' && d.r > 0.8 ? 4.6 : 3.4, y: d.cat === 'wheel' ? 0.55 : 0.5, ring: new THREE.Color(tr.color).getHex() });
+  tag.textContent = `${tr.name.toUpperCase()} · ${CAT_NAME[d.cat].toUpperCase()}`; tag.style.background = tr.color;
   if (shopQty === 'max') shopQty = maxAffordable(d.price);
   const q = shopQty;
   const can = state.bolts >= d.price * q;
-  el.innerHTML = `<img src="${partIcon(d.id)}" alt=""><h3>${esc(d.name)}</h3><div class="cat">${d.group} · ${CAT_NAME[d.cat]}</div>
-    ${statsFor(d)}
-    <div class="qty">${[1, 10, 100].map((n) => `<button data-q="${n}" class="${q === n ? 'on' : ''}">×${n}</button>`).join('')}<button data-q="max">Max</button></div>
-    <div class="qty-show">${q}</div>
-    <button class="buy" id="buy" ${can ? '' : 'disabled'}>Buy ${q} <i class="bolt-ico"></i>${fmt(d.price * q)}</button>`;
+  el.innerHTML = `<h3>${esc(d.name)}</h3><div class="flavor">${d.group} · you own <b>${count(d.id) + state.build.filter((p) => p.id === d.id).length}</b></div>
+    ${statBars(d)}
+    <div class="qty">${[1, 10, 50].map((n) => `<button data-q="${n}" class="${q === n ? 'on' : ''}">×${n}</button>`).join('')}<button data-q="max">Max</button></div>
+    <button class="buy" id="buy" ${can ? '' : 'disabled'}>Buy ${q > 1 ? q : ''} <i class="bolt-ico"></i>${fmt(d.price * q)}</button>
+    ${!can ? `<div class="short">Need ${fmt(d.price * q - state.bolts)} more bolts</div>` : ''}`;
   el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { shopQty = b.dataset.q === 'max' ? maxAffordable(d.price) : +b.dataset.q; sfx('click'); renderDetail(); }));
   $('buy').addEventListener('click', () => {
     if (!spend(d.price * q)) { sfx('error'); toast('Not enough bolts'); return; }
@@ -147,6 +222,7 @@ function renderDetail() {
     commit();
     sfx('buy');
     toast(`Bought ${q} × ${d.name}`, true);
+    const btn = $('buy'); btn.classList.add('bought');
     renderShop();
   });
 }
@@ -162,19 +238,41 @@ function buyCrate(c, q) {
   showReveal(c, got);
 }
 
-function showReveal(c, got) {
-  const best = Math.max(...got.map((id) => RARITY_INDEX[ITEMS[id].rarity]));
-  sfx(best >= 3 ? 'legendary' : 'reveal');
-  const items = got.map((id, i) => {
+function revealItems(got) {
+  return got.map((id, i) => {
     const d = ITEMS[id];
     const r = rarityOf(d);
-    return `<div class="ritem" style="--c:${r.color};animation-delay:${i * 0.15}s"><img src="${partIcon(id)}" alt=""><div class="rar">${r.name}</div><div class="nm">${d.shortName}</div><div class="note">${d.hp} hp</div></div>`;
+    return `<div class="ritem" style="--c:${r.color};animation-delay:${i * 0.12}s"><img src="${partIcon(id)}" alt=""><div class="rar">${r.name}</div><div class="nm">${d.shortName}</div><div class="note">${fmt(d.hp)} hp</div></div>`;
   }).join('');
-  const bd = modal(`${head(c.name)}<div class="reveal"><div class="items">${items}</div>
-    <div style="display:flex;gap:10px"><button class="btn" id="rv-shop">Back to shop</button><button class="btn primary" id="rv-done">Go build</button></div></div>`, { cls: 'small' });
-  bd.querySelector('.modal').style.width = got.length > 2 ? 'min(760px, calc(100vw - 24px))' : '';
-  $('rv-shop').addEventListener('click', () => renderShop());
-  $('rv-done').addEventListener('click', () => { closeModal(); hooks.selectItem(got[0]); });
+}
+
+function showReveal(c, got) {
+  const best = got.reduce((a, b) => (RARITY_INDEX[ITEMS[b].rarity] > RARITY_INDEX[ITEMS[a].rarity] || (RARITY_INDEX[ITEMS[b].rarity] === RARITY_INDEX[ITEMS[a].rarity] && ITEMS[b].hp > ITEMS[a].hp) ? b : a), got[0]);
+  const bd = modal(`${head(c.name)}<div class="reveal">
+      <div class="open-stage"><canvas id="open-stage"></canvas><div class="open-title" id="open-title"></div></div>
+      <div class="items" id="rv-items" hidden>${revealItems(got)}</div>
+      <div class="rv-btns" id="rv-btns" hidden><button class="btn" id="rv-shop">Back to shop</button><button class="btn primary" id="rv-done">Fit it now</button></div>
+    </div>`, { cls: 'reveal-modal', dismiss: false });
+  void bd;
+  const st = new Stage($('open-stage'));
+  sfx('click');
+  const finish = (b) => {
+    const d = ITEMS[b], r = rarityOf(d);
+    sfx(RARITY_INDEX[d.rarity] >= 3 ? 'legendary' : 'reveal');
+    const t = $('open-title'); if (!t) return;
+    t.innerHTML = `<span style="color:${r.color}">${r.name}</span> ${esc(d.shortName)}<small>${fmt(d.hp)} hp</small>`;
+    t.classList.add('show');
+    $('rv-items').hidden = got.length < 2;
+    $('rv-btns').hidden = false;
+  };
+  if (c.id) st.openCrate(c, got, finish);
+  else { // merge result: no crate, just present the engine
+    st.setObject(makePart(best), { zoom: 3.4, y: 0.5, ring: new THREE.Color(rarityOf(ITEMS[best]).color).getHex() });
+    st.start();
+    setTimeout(() => finish(best), 250);
+  }
+  $('rv-shop').addEventListener('click', () => { st.dispose(); shopEl = null; renderShop(); });
+  $('rv-done').addEventListener('click', () => { st.dispose(); closeModal(); hooks.selectItem(best); });
 }
 
 // ---------------------------------------------------------------- INVENTORY
@@ -284,8 +382,7 @@ export function initGarageUi(h) {
   setInterval(() => {
     if (openModal && $('restock')) {
       if (checkRestock()) { commit(); renderShop(); return; }
-      const left = Math.max(0, state.restockAt - Date.now());
-      $('restock').textContent = `Restock ${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
+      $('restock').textContent = restockText();
     }
   }, 1000);
 }

@@ -36,6 +36,9 @@ function boot() {
   const garage = new Garage(renderer, {
     onBuildChanged: refreshGarageUi,
     toast: (m) => ui.toast(m),
+    openShop: (tab, sel) => ui.openShop(tab, sel),
+    openMerge: () => ui.openMerge(),
+    drive: () => startDrive(),
   });
   const drive = new DriveMode(renderer, {
     onRunEnd: (r) => {
@@ -98,6 +101,7 @@ function boot() {
       refreshGarageUi();
     } else {
       garage.exit();
+      $('prompt').hidden = true;
     }
   }
 
@@ -117,7 +121,8 @@ function boot() {
     if (e.code === 'Escape' && ui.modalOpen()) { ui.closeModal(); return; }
     if (ui.modalOpen()) return;
     if (e.code === 'KeyR') garage.rotate();
-    else if (e.code === 'KeyE') { garage.setTool('erase'); ui.setToolUi('erase'); }
+    else if (e.code === 'KeyE' || e.code === 'KeyF') garage.interact();
+    else if (e.code === 'KeyX') { garage.setTool('erase'); ui.setToolUi('erase'); }
     else if (e.code === 'KeyP') { garage.setTool('paint'); ui.setToolUi('paint'); }
     else if (e.code === 'KeyB') { garage.setTool('build'); ui.setToolUi('build'); }
     else if (e.code === 'Enter') startDrive();
@@ -126,6 +131,41 @@ function boot() {
       if (id) { garage.select(id); ui.setToolUi('build'); hotbarIds = ui.renderHotbar(id); }
     }
   });
+
+  // ---- proximity prompt (projected above the thing you can use)
+  const promptEl = $('prompt'), promptTxt = $('prompt-txt'), useBtn = $('t-use');
+  promptEl.addEventListener('click', () => garage.interact());
+  useBtn.addEventListener('click', () => garage.interact());
+  const pv = new THREE.Vector3();
+  function updatePrompt() {
+    const p = mode === 'garage' && !ui.modalOpen() ? garage.activePrompt : null;
+    promptEl.hidden = !p; useBtn.hidden = !p;
+    if (!p) return;
+    pv.copy(p.pos); pv.y += 1.2; pv.project(garage.camera);
+    if (pv.z > 1) { promptEl.hidden = true; return; }
+    const x = (pv.x * 0.5 + 0.5) * window.innerWidth, y = (-pv.y * 0.5 + 0.5) * window.innerHeight;
+    promptEl.style.left = `${THREE.MathUtils.clamp(x, 120, window.innerWidth - 120)}px`;
+    promptEl.style.top = `${THREE.MathUtils.clamp(y, 120, window.innerHeight - 160)}px`;
+    if (promptTxt.textContent !== p.text) { promptTxt.textContent = p.text; promptEl.classList.toggle('big', !!p.big); }
+  }
+
+  // ---- touch joystick
+  const joy = $('joy'), knob = $('joy-knob');
+  let joyId = null;
+  const joyMove = (e) => {
+    const r = joy.getBoundingClientRect();
+    let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    garage.joy.x = dx; garage.joy.y = -dy;
+    garage.joySprint = l > 0.92;
+    knob.style.transform = `translate(${dx * 36}px, ${dy * 36}px)`;
+  };
+  joy.addEventListener('pointerdown', (e) => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); e.stopPropagation(); });
+  joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) joyMove(e); });
+  const joyEnd = (e) => { if (e.pointerId !== joyId) return; joyId = null; garage.joy.x = garage.joy.y = 0; garage.joySprint = false; knob.style.transform = ''; };
+  joy.addEventListener('pointerup', joyEnd);
+  joy.addEventListener('pointercancel', joyEnd);
+  $('t-jump').addEventListener('pointerdown', (e) => { e.preventDefault(); garage.jumpQueued = true; });
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -164,6 +204,7 @@ function boot() {
     if (mode === 'garage') {
       garage.update(dt);
       renderer.render(garage.scene, garage.camera);
+      updatePrompt();
     } else {
       drive.update(dt);
       renderer.render(drive.scene, drive.camera);

@@ -1,7 +1,7 @@
 import { ITEMS, CRATES, RESTOCK_MS, KG_PER_UNIT, RARITIES, RARITY_INDEX, engineId } from './data.js';
 
 const KEY = 'buildcar.save.v1';
-export const GRID = { minX: -5, maxX: 5, minY: 0, maxY: 5, minZ: -7, maxZ: 7 };
+export const GRID = { minX: -8, maxX: 8, minY: 0, maxY: 7, minZ: -11, maxZ: 11 };
 
 function starterBuild() {
   const b = [];
@@ -27,6 +27,8 @@ function fresh() {
     lastSeen: Date.now(),
     muted: false,
     seenHelp: false,
+    discovered: {},
+    totalDist: 0,
   };
 }
 
