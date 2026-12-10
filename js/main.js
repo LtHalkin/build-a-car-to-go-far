@@ -18,12 +18,15 @@ function boot() {
     $('loading').querySelector('.sub').textContent = 'WebGL is not available in this browser.';
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // render resolution: capped for high-density screens, then tuned live to hold the frame rate
+  const maxPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  let pr = maxPR;
+  renderer.setPixelRatio(pr);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   initTextures();
   initAudio(state.muted);
@@ -201,9 +204,31 @@ function boot() {
   window.addEventListener('beforeunload', save);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
+  // adaptive quality: lower the resolution when frames are slow, raise it again when there
+  // is headroom; as a last resort turn shadows off
+  let ema = 1 / 60, evalT = 0, holdUp = 0, slowAtMin = 0;
+  const MIN_PR = 0.6;
+  const fixedQuality = /[?&]q=fixed\b/.test(location.search);
+  function govern(raw) {
+    if (fixedQuality || raw > 0.25 || document.hidden) return; // loading hitches and tab switches
+    ema += (raw - ema) * 0.06;
+    evalT += raw; holdUp -= raw;
+    if (evalT < 1) return;
+    evalT = 0;
+    if (ema > 1 / 42 && pr > MIN_PR) { pr = Math.max(MIN_PR, +(pr - 0.15).toFixed(2)); renderer.setPixelRatio(pr); holdUp = 6; }
+    else if (ema < 1 / 56 && pr < maxPR && holdUp <= 0) { pr = Math.min(maxPR, +(pr + 0.1).toFixed(2)); renderer.setPixelRatio(pr); holdUp = 2; }
+    if (ema > 1 / 28 && pr <= MIN_PR && renderer.shadowMap.enabled) {
+      if (++slowAtMin >= 4) {
+        renderer.shadowMap.enabled = false;
+        for (const sc of [garage.scene, drive.scene]) sc.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
+      }
+    } else slowAtMin = 0;
+  }
   const clock = new THREE.Clock();
   function frame() {
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const raw = clock.getDelta();
+    govern(raw);
+    const dt = Math.min(raw, 0.1);
     if (mode === 'garage') {
       garage.update(dt);
       renderer.render(garage.scene, garage.camera);
@@ -218,7 +243,7 @@ function boot() {
   setTimeout(() => $('loading').classList.add('gone'), 150);
   void lastSpec;
   // debug / test hook
-  window.__buildcar = { state, garage, drive, startDrive, setMode, computeSpec };
+  window.__buildcar = { state, garage, drive, startDrive, setMode, computeSpec, quality: () => ({ pr, ema, shadows: renderer.shadowMap.enabled }) };
 }
 
 let booted = false;

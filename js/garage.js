@@ -121,7 +121,7 @@ export class Garage {
     const sun = new THREE.DirectionalLight(0xffe6c0, 2.6);
     sun.position.set(-30, 45, 22);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 140 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;

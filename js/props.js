@@ -37,7 +37,7 @@ const jiggle = (g, amt, seed = 1) => {
   return g;
 };
 
-export const propMaterial = () => once('propmat', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }));
+export const propMaterial = () => once('propmat', () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
 
 export function propGeometry(type) {
   return once(`pg:${type}`, () => {
@@ -57,13 +57,13 @@ export function propGeometry(type) {
       });
     } else if (type === 'cactus') {
       const g = 0x5f9a4a;
-      parts.push(tint(new THREE.CylinderGeometry(0.34, 0.4, 3.6, 8), g, TM(0, 1.8)));
-      parts.push(tint(new THREE.SphereGeometry(0.34, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), g, TM(0, 3.6)));
-      parts.push(tint(new THREE.CylinderGeometry(0.22, 0.22, 0.9, 7), g, TM(0.6, 1.7, 0, 0, 0, Math.PI / 2)));
-      parts.push(tint(new THREE.CylinderGeometry(0.22, 0.22, 1.3, 7), g, TM(1.02, 2.3)));
-      parts.push(tint(new THREE.CylinderGeometry(0.2, 0.2, 0.7, 7), g, TM(-0.5, 2.2, 0, 0, 0, Math.PI / 2)));
-      parts.push(tint(new THREE.CylinderGeometry(0.2, 0.2, 0.9, 7), g, TM(-0.82, 2.6)));
-      parts.push(tint(new THREE.SphereGeometry(0.16, 6, 4), 0xff6a8a, TM(0, 3.82)));
+      parts.push(tint(new THREE.CylinderGeometry(0.34, 0.4, 3.6, 7, 1, true), g, TM(0, 1.8)));
+      parts.push(tint(new THREE.SphereGeometry(0.34, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2), g, TM(0, 3.6)));
+      parts.push(tint(new THREE.CylinderGeometry(0.22, 0.22, 0.9, 6, 1, true), g, TM(0.6, 1.7, 0, 0, 0, Math.PI / 2)));
+      parts.push(tint(new THREE.CylinderGeometry(0.22, 0.22, 1.3, 6), g, TM(1.02, 2.3)));
+      parts.push(tint(new THREE.CylinderGeometry(0.2, 0.2, 0.7, 6, 1, true), g, TM(-0.5, 2.2, 0, 0, 0, Math.PI / 2)));
+      parts.push(tint(new THREE.CylinderGeometry(0.2, 0.2, 0.9, 6), g, TM(-0.82, 2.6)));
+      parts.push(tint(new THREE.SphereGeometry(0.16, 5, 3), 0xff6a8a, TM(0, 3.82)));
     } else if (type === 'rock') {
       parts.push(tint(jiggle(new THREE.DodecahedronGeometry(1, 1), 0.28, 11), 0x9a8a7a));
     } else if (type === 'deadbush') {
@@ -90,9 +90,9 @@ export function propGeometry(type) {
       parts.push(tint(new THREE.CylinderGeometry(0.4, 0.45, 4, 9), bark, TM(0, 0.4, 0, 0, 0, Math.PI / 2)));
       parts.push(tint(new THREE.CylinderGeometry(0.36, 0.36, 4.02, 9), 0xc9a06a, TM(0, 0.4, 0, 0, 0, Math.PI / 2)));
     } else if (type === 'snowman') {
-      parts.push(tint(new THREE.SphereGeometry(0.75, 12, 9), snow, TM(0, 0.65)));
-      parts.push(tint(new THREE.SphereGeometry(0.55, 12, 9), snow, TM(0, 1.65)));
-      parts.push(tint(new THREE.SphereGeometry(0.38, 12, 9), snow, TM(0, 2.4)));
+      parts.push(tint(new THREE.SphereGeometry(0.75, 9, 6), snow, TM(0, 0.65)));
+      parts.push(tint(new THREE.SphereGeometry(0.55, 9, 6), snow, TM(0, 1.65)));
+      parts.push(tint(new THREE.SphereGeometry(0.38, 8, 5), snow, TM(0, 2.4)));
       parts.push(tint(new THREE.ConeGeometry(0.07, 0.5, 6), 0xff7a1a, TM(0, 2.42, 0.5, Math.PI / 2)));
       parts.push(tint(new THREE.CylinderGeometry(0.3, 0.3, 0.35, 10), 0x22252b, TM(0, 2.8)));
       parts.push(tint(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 10), 0x22252b, TM(0, 2.63)));
@@ -140,10 +140,10 @@ export function roadMaterial(type) {
       if (type === 'highway') { g.fillStyle = '#f2c230'; g.fillRect(w / 2 - 9, 0, 5, h); g.fillRect(w / 2 + 4, 0, 5, h); }
       else { g.fillStyle = '#f1efe6'; g.fillRect(w / 2 - 3, 0, 6, h * 0.45); }
     }, true);
-    return new THREE.MeshStandardMaterial({ map: tex, roughness: type === 'dirt' ? 0.95 : 0.82, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off });
+    return new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off });
   });
 }
-export const junctionMaterial = (dirt) => once(`junc:${dirt}`, () => new THREE.MeshStandardMaterial({ color: dirt ? 0xa7845c : 0x4c4e53, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }));
+export const junctionMaterial = (dirt) => once(`junc:${dirt}`, () => new THREE.MeshLambertMaterial({ color: dirt ? 0xa7845c : 0x4c4e53, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }));
 export const groundDetail = () => once('grounddetail', () => canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 7000; i++) { const v = 150 + Math.random() * 105; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2.5, 1 + Math.random() * 2.5); }

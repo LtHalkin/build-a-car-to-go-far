@@ -15,7 +15,11 @@ import { smooth, noise2, mulberry } from './noise.js';
 
 export { heightAt, WATER } from './terrain.js';
 
-const SEG = 48;
+const SEG_HI = 48;
+const SMALL_PROPS = new Set(['flowers', 'deadbush', 'skull', 'bush', 'log', 'snowman']);
+// share of a chunk's props drawn at each ring: everything near, the big ones thinned further out
+const propShare = (ring, small) => (ring <= 1 ? 1 : small ? 0 : ring === 2 ? 0.7 : 0.35);
+const segFor = (ring) => (ring <= 1 ? 48 : ring === 2 ? 24 : 16);
 const VIEW_CHUNKS = 3;
 const C = new THREE.Color();
 const COL = {
@@ -34,7 +38,7 @@ export class World {
     scene.add(this.root);
     const det = groundDetail();
     det.repeat.set(1, 1);
-    this.terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: det, roughness: 0.95, metalness: 0 });
+    this.terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: det });
     this.chunks = new Map();
     this.edgeViews = new Map();
     this.nodeViews = new Map();
@@ -80,7 +84,9 @@ export class World {
   }
 
   // ------------------------------------------------------------------ terrain chunks
-  buildChunk(cx, cz) {
+  // Terrain chunks come in three levels of detail by ring distance from the car.
+  // A skirt hangs from each chunk's edge so seams between levels never show a gap.
+  buildChunk(cx, cz, SEG = SEG_HI) {
     const x0 = cx * CHUNK, z0 = cz * CHUNK, d = CHUNK / SEG, n = SEG + 1, G = SEG + 3;
     const hs = new Float32Array(G * G);
     for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) hs[j * G + i] = heightRaw(x0 + (i - 1) * d, z0 + (j - 1) * d, true);
@@ -110,31 +116,58 @@ export class World {
       const sh = 0.92 + v * 0.1;
       col[k * 3] = C.r * sh; col[k * 3 + 1] = C.g * sh; col[k * 3 + 2] = C.b * sh;
     }
-    const idx = new Uint32Array(SEG * SEG * 6);
+    // perimeter loop (south +x, east +z, north -x, west -z) so dir x down points outward
+    const loop = [];
+    for (let i = 0; i < SEG; i++) loop.push(i);
+    for (let j = 0; j < SEG; j++) loop.push(j * n + SEG);
+    for (let i = SEG; i > 0; i--) loop.push(SEG * n + i);
+    for (let j = SEG; j > 0; j--) loop.push(j * n);
+    const nv = n * n, ns = loop.length, drop = 2 + d * 0.7;
+    const P = new Float32Array((nv + ns) * 3), N3 = new Float32Array((nv + ns) * 3), CL = new Float32Array((nv + ns) * 3), UV = new Float32Array((nv + ns) * 2);
+    P.set(pos); N3.set(nor); CL.set(col); UV.set(uv);
+    loop.forEach((v, k) => {
+      const t = nv + k;
+      P[t * 3] = pos[v * 3]; P[t * 3 + 1] = pos[v * 3 + 1] - drop; P[t * 3 + 2] = pos[v * 3 + 2];
+      for (let c = 0; c < 3; c++) { N3[t * 3 + c] = nor[v * 3 + c]; CL[t * 3 + c] = col[v * 3 + c]; }
+      UV[t * 2] = uv[v * 2]; UV[t * 2 + 1] = uv[v * 2 + 1];
+    });
+    const idx = new Uint32Array(SEG * SEG * 6 + ns * 6);
     let q = 0;
     for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
       const a = j * n + i, b = a + 1, c = a + n, e = c + 1;
       idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = e;
     }
+    for (let k = 0; k < ns; k++) {
+      const p0 = loop[k], p1 = loop[(k + 1) % ns], q0 = nv + k, q1 = nv + ((k + 1) % ns);
+      idx[q++] = p0; idx[q++] = p1; idx[q++] = q0; idx[q++] = p1; idx[q++] = q1; idx[q++] = q0;
+    }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(N3, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(CL, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.terrainMat);
     mesh.position.set(x0, 0, z0);
     mesh.receiveShadow = true;
+    mesh.userData.seg = SEG;
+    return mesh;
+  }
+  buildChunkProps(cx, cz) {
     const group = new THREE.Group();
-    group.add(mesh);
     // props
     const data = chunkProps(cx, cz);
     const byType = new Map();
     for (const p of data.props) { if (!byType.has(p.type)) byType.set(p.type, []); byType.get(p.type).push(p); }
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const rnd = mulberry((cx * 7919 + cz * 104729) | 0);
     for (const [type, list] of byType) {
+      // shuffle so that drawing only the first N instances thins the chunk evenly
+      for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = list[i]; list[i] = list[j]; list[j] = t; }
       const im = new THREE.InstancedMesh(propGeometry(type), propMaterial(), list.length);
+      im.userData.full = list.length;
+      im.userData.small = SMALL_PROPS.has(type);
       list.forEach((p, i) => {
         qq.setFromAxisAngle(up, p.rot);
         const s = p.sc;
@@ -415,7 +448,7 @@ export class World {
     ensureAround(px, pz);
     this.water.position.set(Math.round(px / 50) * 50, WATER, Math.round(pz / 50) * 50);
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
-    // queue missing chunks by distance
+    // queue missing chunks (and chunks whose level of detail changed) by distance
     const want = [];
     for (let dz = -VIEW_CHUNKS; dz <= VIEW_CHUNKS; dz++) for (let dx = -VIEW_CHUNKS; dx <= VIEW_CHUNKS; dx++) {
       const cx = pcx + dx, cz = pcz + dz;
@@ -423,19 +456,36 @@ export class World {
       const d = Math.hypot(ccx - px, ccz - pz);
       if (d > (VIEW_CHUNKS + 0.6) * CHUNK) continue;
       const k = `${cx},${cz}`;
-      if (!this.chunks.has(k)) want.push([d, cx, cz, k]);
+      const seg = segFor(Math.max(Math.abs(dx), Math.abs(dz)));
+      const c = this.chunks.get(k);
+      if (!c) want.push([d, cx, cz, k, seg]);
+      else if (c.seg !== seg) want.push([d + (seg > c.seg ? 0 : 300), cx, cz, k, seg]); // refining near chunks comes first
     }
     want.sort((a, b) => a[0] - b[0]);
     const t0 = performance.now();
-    const budget = this.chunks.size < 6 ? 400 : 7;
-    for (const [, cx, cz, k] of want) {
+    const budget = this.chunks.size < 6 ? 400 : 6;
+    for (const [, cx, cz, k, seg] of want) {
       if (performance.now() - t0 > budget) break;
-      this.chunks.set(k, this.buildChunk(cx, cz));
+      let c = this.chunks.get(k);
+      if (!c) { c = { props: this.buildChunkProps(cx, cz), ground: null, seg: 0 }; this.chunks.set(k, c); }
+      const ground = this.buildChunk(cx, cz, seg);
+      if (c.ground) { c.ground.geometry.dispose(); this.root.remove(c.ground); }
+      this.root.add(ground);
+      c.ground = ground; c.seg = seg;
     }
-    // drop far chunks
-    for (const [k, g] of this.chunks) {
+    // drop far chunks; thin the props of distant ones
+    for (const [k, c] of this.chunks) {
       const [cx, cz] = k.split(',').map(Number);
-      if (Math.hypot((cx + 0.5) * CHUNK - px, (cz + 0.5) * CHUNK - pz) > (VIEW_CHUNKS + 1.6) * CHUNK) { dispose(g); this.root.remove(g); this.chunks.delete(k); }
+      const ring = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz));
+      if (ring !== c.ring) {
+        c.ring = ring;
+        for (const im of c.props.children) if (im.isInstancedMesh) im.count = Math.ceil(im.userData.full * propShare(ring, im.userData.small));
+      }
+      if (Math.hypot((cx + 0.5) * CHUNK - px, (cz + 0.5) * CHUNK - pz) > (VIEW_CHUNKS + 1.6) * CHUNK) {
+        dispose(c.props); this.root.remove(c.props);
+        if (c.ground) { c.ground.geometry.dispose(); this.root.remove(c.ground); }
+        this.chunks.delete(k);
+      }
     }
     // roads & nodes: scan a few times a second
     this._scanT -= dt;
