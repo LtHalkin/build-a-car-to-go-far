@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ITEMS } from './data.js';
-import { state, commit, computeSpec, checkRestock, offlineEarnings, save, isNewPlayer, onChange } from './state.js';
+import { state, commit, computeSpec, checkRestock, offlineEarnings, save, isNewPlayer, onChange, gameSpeed } from './state.js';
 import { initTextures } from './models.js';
 import { Garage } from './garage.js';
 import { DriveMode } from './drive.js';
@@ -203,9 +203,9 @@ function boot() {
 
   const clock = new THREE.Clock();
   function frame() {
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const dt = Math.min(clock.getDelta(), 0.1) * gameSpeed();
     if (mode === 'garage') {
-      garage.update(dt);
+      for (let t = dt; t > 1e-6; t -= 0.1) garage.update(Math.min(t, 0.1)); // admin speed-up stays stable
       renderer.render(garage.scene, garage.camera);
       updatePrompt();
     } else {

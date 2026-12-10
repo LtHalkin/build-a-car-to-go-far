@@ -1,5 +1,5 @@
 import { ITEMS, CRATES, SHOP_TABS, RARITIES, RARITY_INDEX, PAINTS, ENGINE_TYPES, rollCrate } from './data.js';
-import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave, redeemCode } from './state.js';
+import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave, redeemCode, adminOn, ADMIN_DEFAULTS, restockNow, save } from './state.js';
 import * as THREE from 'three';
 import { partIcon, makePart } from './models.js';
 import { crateIcon, makeCrate, Stage } from './crates.js';
@@ -99,13 +99,14 @@ export function openShop(tab, sel) {
   renderShop();
 }
 function restockText() {
+  if (adminOn('noTimers')) return '∞';
   const left = Math.max(0, state.restockAt - Date.now());
   return `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
 }
 function renderShop() {
   checkRestock();
   if (!shopEl || !shopEl.isConnected) {
-    shopEl = modal(`${head('Parts Shop', '<div class="restock-pill">Restock in <b id="restock">0:00</b></div>')}
+    shopEl = modal(`${head('Parts Shop', `<div class="restock-pill">${adminOn('noTimers') ? 'Stock' : 'Restock in'} <b id="restock">0:00</b></div>`)}
       <div class="shop">
         <nav class="rail" id="shop-rail"></nav>
         <div class="grid-scroll" id="shop-grid"></div>
@@ -231,7 +232,7 @@ function buyCrate(c, q) {
   checkRestock();
   if (state.crates[c.id] < q) { toast('Not enough stock'); sfx('error'); return; }
   if (!spend(c.price * q)) { toast('Not enough bolts'); sfx('error'); return; }
-  state.crates[c.id] -= q;
+  if (!adminOn('noTimers')) state.crates[c.id] -= q;
   const got = [];
   for (let i = 0; i < q; i++) { const id = rollCrate(c); addItem(id, 1); got.push(id); }
   commit();
@@ -265,11 +266,11 @@ function showReveal(c, got) {
     $('rv-items').hidden = got.length < 2;
     $('rv-btns').hidden = false;
   };
-  if (c.id) st.openCrate(c, got, finish);
+  if (c.id && !adminOn('instantCrates')) st.openCrate(c, got, finish);
   else { // merge result: no crate, just present the engine
     st.setObject(makePart(best), { zoom: 3.4, y: 0.5, ring: new THREE.Color(rarityOf(ITEMS[best]).color).getHex() });
     st.start();
-    setTimeout(() => finish(best), 250);
+    setTimeout(() => finish(best), c.id ? 0 : 250);
   }
   $('rv-shop').addEventListener('click', () => { st.dispose(); shopEl = null; renderShop(); });
   $('rv-done').addEventListener('click', () => { st.dispose(); closeModal(); hooks.selectItem(best); });
@@ -374,6 +375,12 @@ export function openCodes() {
     const r = redeemCode(input.value);
     const msg = $('code-msg');
     msg.className = 'code-msg ' + (r.ok ? 'good' : 'bad');
+    if (r.ok && r.admin) {
+      sfx('legendary');
+      refreshAdminBtn();
+      openAdmin();
+      return;
+    }
     if (r.ok) {
       msg.innerHTML = `<i class="bolt-ico"></i> +${fmt(r.bolts)} bolts!`;
       input.value = '';
@@ -384,6 +391,61 @@ export function openCodes() {
       sfx('erase');
     }
   });
+}
+
+// ---------------------------------------------------------------- ADMIN
+export function refreshAdminBtn() {
+  const b = $('btn-admin');
+  if (b) b.hidden = !state.admin;
+}
+const SPEEDS = [1, 2, 3, 5];
+const POWERS = [1, 2, 5, 10];
+export function openAdmin() {
+  if (!state.admin) return;
+  const o = (state.adminOpts = { ...ADMIN_DEFAULTS, ...(state.adminOpts || {}) });
+  const tog = (k, name, note) => `<button class="adm-tog ${o[k] ? 'on' : ''}" data-tog="${k}"><span class="sw"><i></i></span><span><b>${name}</b><small>${note}</small></span></button>`;
+  const seg = (k, vals, name) => `<div class="adm-seg"><b>${name}</b><div>${vals.map((v) => `<button class="${o[k] === v ? 'on' : ''}" data-seg="${k}" data-v="${v}">${v}×</button>`).join('')}</div></div>`;
+  modal(`${head('Admin Panel', '<div class="adm-badge">ADMIN</div>')}<div class="admin">
+    <div class="adm-grid">
+      ${tog('noTimers', 'No timers', 'Shop never runs out, no restock wait')}
+      ${tog('instantCrates', 'Instant crates', 'Skip the crate opening animation')}
+      ${tog('infFuel', 'Infinite fuel', 'Tank and boost never empty')}
+      ${tog('god', 'God mode', 'Your car takes no damage')}
+    </div>
+    ${seg('speed', SPEEDS, 'Game speed')}
+    ${seg('power', POWERS, 'Engine power')}
+    <div class="adm-acts">
+      <button class="btn" data-act="restock">Restock shop</button>
+      <button class="btn" data-act="m">+1M bolts</button>
+      <button class="btn" data-act="b">+1B bolts</button>
+      <button class="btn" data-act="parts">+10 of every part</button>
+    </div>
+    <div class="adm-foot"><button class="btn ghost" data-act="lock">Lock admin</button><button class="btn primary" data-close>Done</button></div>
+  </div>`, { cls: 'small admin-modal' });
+  const bd = openModal;
+  const bolts = () => bd.querySelectorAll('.mhead .bolts span').forEach((el) => (el.textContent = fmt(state.bolts)));
+  const done = (m) => { commit(); bolts(); toast(m, true); sfx('coin'); };
+  bd.querySelectorAll('[data-tog]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.tog;
+    o[k] = !o[k];
+    b.classList.toggle('on', o[k]);
+    if (k === 'noTimers' && !o[k]) restockNow();
+    commit(); sfx('click');
+  }));
+  bd.querySelectorAll('[data-seg]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.seg;
+    o[k] = +b.dataset.v;
+    bd.querySelectorAll(`[data-seg="${k}"]`).forEach((x) => x.classList.toggle('on', x === b));
+    commit(); sfx('click');
+  }));
+  bd.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
+    const a = b.dataset.act;
+    if (a === 'restock') { restockNow(); done('Shop restocked'); }
+    else if (a === 'm') { state.bolts += 1e6; done('+1,000,000 bolts'); }
+    else if (a === 'b') { state.bolts += 1e9; done('+1,000,000,000 bolts'); }
+    else if (a === 'parts') { for (const id of Object.keys(ITEMS)) addItem(id, 10); done('+10 of every part'); }
+    else if (a === 'lock') { state.admin = false; commit(); refreshAdminBtn(); closeModal(); toast('Admin locked. Type the code again to unlock.'); }
+  }));
 }
 
 export function showOffline(amount) {
@@ -402,6 +464,8 @@ export function initGarageUi(h) {
   $('btn-merge').addEventListener('click', () => { sfx('click'); openMerge(); });
   $('btn-help').addEventListener('click', () => { sfx('click'); openHelp(); });
   $('btn-codes').addEventListener('click', () => { sfx('click'); openCodes(); });
+  $('btn-admin').addEventListener('click', () => { sfx('click'); openAdmin(); });
+  refreshAdminBtn();
   $('btn-rotate').addEventListener('click', () => h.rotate());
   $('btn-clear').addEventListener('click', () => { if (state.build.length && confirm('Take every part off the car?')) h.clear(); });
   document.querySelectorAll('.side-btn.tool').forEach((b) => b.addEventListener('click', () => { sfx('click'); h.setTool(b.dataset.tool); }));

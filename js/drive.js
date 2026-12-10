@@ -4,6 +4,7 @@ import { makePart, bake, envFor } from './models.js';
 import { World } from './world.js';
 import { heightAt, startPose, WATER, CELL, nodeInfo, LANDMARKS, roadNear, biomeAt, cameraBoxesNear, zoneAt } from './terrain.js';
 import { Vehicle } from './physics.js';
+import { adminOn, adminNum } from './state.js';
 import { Minimap } from './minimap.js';
 import { engineStart, engineUpdate, engineStop, skidUpdate, sfx } from './audio.js';
 
@@ -258,6 +259,9 @@ export class DriveMode {
     const pose = startPose();
     const start = new THREE.Vector3(pose.x, heightAt(pose.x, pose.z) - minY + 0.15, pose.z);
     this.vehicle = new Vehicle(spec, start, pose.yaw);
+    this.vehicle.infFuel = adminOn('infFuel');
+    this.vehicle.god = adminOn('god');
+    this.vehicle.P *= adminNum('power');
     this.world.reset();
     this.world.update(pose.x, pose.z, 0, this.discovered());
     this.distance = 0;
@@ -401,14 +405,15 @@ export class DriveMode {
     if (this.active) this.readInput();
     const veh = this.vehicle;
     if (!this.ended) {
-      this.acc += Math.min(dt, 0.1);
+      this.acc += Math.min(dt, 1);
       let steps = 0;
       const prevHealth = veh.health;
-      while (this.acc >= DT && steps < 40) {
+      while (this.acc >= DT && steps < 240) {
         veh.step(DT, this.input);
         this.acc -= DT;
         steps++;
       }
+      if (this.acc >= DT) this.acc = 0; // too far behind: drop the rest rather than spiral
       this.time += dt;
       // distance is how far along the road (north) the car has got
       this.distance = Math.max(this.distance, veh.p.z - this.startZ);

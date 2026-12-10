@@ -80,7 +80,7 @@ export class Vehicle {
     const throttle = hasFuel ? Math.max(0, input.throttle) : 0;
     const brake = input.brake;
     const vFwd = this.v.dot(fwdBody);
-    if (hasFuel) this.fuel = Math.max(0, this.fuel - spec.fuelUse * (0.08 + 0.92 * Math.max(throttle, brake && vFwd < 0.5 ? 0.6 : 0)) * dt);
+    if (hasFuel && !this.infFuel) this.fuel = Math.max(0, this.fuel - spec.fuelUse * (0.08 + 0.92 * Math.max(throttle, brake && vFwd < 0.5 ? 0.6 : 0)) * dt);
     const engineForce = this.P > 0 ? Math.min(this.P / Math.max(Math.abs(vFwd), 2.5), this.P / 1.2) : 0;
     const top = Math.max(8, spec.topSpeed || 10);
     const frac = Math.abs(vFwd) / top;
@@ -276,7 +276,7 @@ export class Vehicle {
     if (input.boost && this.boostLeft > 0 && spec.thrust > 0) {
       this.boosting = true;
       this.F.addScaledVector(fwdBody, spec.thrust);
-      this.boostLeft = Math.max(0, this.boostLeft - spec.thrust * dt);
+      if (!this.infFuel) this.boostLeft = Math.max(0, this.boostLeft - spec.thrust * dt);
     }
     if (spec.wingArea > 0) {
       const vf = Math.max(0, this.v.dot(fwdBody));
@@ -331,7 +331,7 @@ export class Vehicle {
   }
 
   damage(amount, kind) {
-    if (amount <= 0) return;
+    if (amount <= 0 || this.god) return;
     this.health = Math.max(0, this.health - amount);
     this.hitCooldown = 0.35;
     this.lastHit = { amount, kind };

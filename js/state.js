@@ -69,11 +69,24 @@ export function commit() {
   emit();
 }
 
+// ---------- admin panel (unlocked with a code, saved with the game)
+const ADMIN_CODE = 'alan';
+export const ADMIN_DEFAULTS = { noTimers: true, instantCrates: true, speed: 1, power: 1, infFuel: false, god: false };
+export const adminOn = (k) => !!(state.admin && state.adminOpts && state.adminOpts[k]);
+export const adminNum = (k) => (state.admin && state.adminOpts && +state.adminOpts[k]) || 1;
+export const gameSpeed = () => adminNum('speed');
+
 // ---------- redeem codes (each one works once per save)
 const CODES = { lthalkin: 100000000000 };
 export function redeemCode(raw) {
   const code = String(raw || '').trim().toLowerCase();
   if (!code) return { ok: false, msg: 'Type a code first.' };
+  if (code === ADMIN_CODE) {
+    state.admin = true;
+    state.adminOpts = { ...ADMIN_DEFAULTS, ...(state.adminOpts || {}) };
+    commit();
+    return { ok: true, admin: true };
+  }
   const bolts = CODES[code];
   if (!bolts) return { ok: false, msg: 'That code doesn’t exist.' };
   if (!state.redeemed) state.redeemed = {};
@@ -103,11 +116,21 @@ export function spend(n) {
 
 export function checkRestock() {
   const now = Date.now();
+  if (adminOn('noTimers')) { // admin: shelves never run out
+    for (const c of CRATES) state.crates[c.id] = c.stock;
+    state.restockAt = now + RESTOCK_MS;
+    return false;
+  }
   if (now < state.restockAt) return false;
   for (const c of CRATES) state.crates[c.id] = c.stock;
   const missed = Math.floor((now - state.restockAt) / RESTOCK_MS) + 1;
   state.restockAt += missed * RESTOCK_MS;
   return true;
+}
+
+export function restockNow() {
+  for (const c of CRATES) state.crates[c.id] = c.stock;
+  state.restockAt = Date.now() + RESTOCK_MS;
 }
 
 export function resetSave() {
