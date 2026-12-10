@@ -58,7 +58,7 @@ function initMats() {
 
 // ---------- geometry helpers ----------
 const gcache = new Map();
-const cached = (k, f) => { if (!gcache.has(k)) gcache.set(k, f()); return gcache.get(k); };
+const cached = (k, f) => { if (!gcache.has(k)) { const v = f(); if (v && v.isBufferGeometry) v.userData.shared = true; gcache.set(k, v); } return gcache.get(k); };
 export const rboxG = (w, h, d, r = 0.05, s = 2) => cached(`rb${w},${h},${d},${r},${s}`, () => new RoundedBoxGeometry(w, h, d, s, Math.min(r, w / 2.01, h / 2.01, d / 2.01)));
 const boxG = (w, h, d) => cached(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d));
 const cylG = (rt, rb, h, s = 16, open = false) => cached(`c${rt},${rb},${h},${s},${open}`, () => new THREE.CylinderGeometry(rt, rb, h, s, 1, open));

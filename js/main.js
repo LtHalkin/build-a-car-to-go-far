@@ -41,11 +41,14 @@ function boot() {
     drive: () => startDrive(),
   });
   const drive = new DriveMode(renderer, {
+    getDiscovered: () => state.discovered || (state.discovered = {}),
+    onDiscover: (key, name) => { (state.discovered || (state.discovered = {}))[key] = name; save(); },
     onRunEnd: (r) => {
       const newBest = r.distance > state.best;
       state.bolts += r.earned;
       if (newBest) state.best = r.distance;
       state.totalRuns++;
+      state.totalDist = (state.totalDist || 0) + r.distance;
       commit();
       setTimeout(() => ui.showResults(r, {
         newBest,

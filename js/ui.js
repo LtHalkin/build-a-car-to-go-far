@@ -330,6 +330,8 @@ export function showResults(r, { newBest, onGarage, onAgain }) {
     <div class="big">${fmt(r.distance)} m</div>
     ${newBest ? '<div class="newbest">NEW BEST!</div>' : `<div class="note">Best: ${fmt(state.best)} m</div>`}
     <div class="earned"><i class="bolt-ico"></i>Earned <b>${fmt(r.earned)}</b></div>
+    ${r.bonus ? `<div class="bonus-row"><span>Distance <b>${fmt(r.earned - r.bonus)}</b></span><span>Pickups <b>${fmt(r.bolts * 10)}</b></span>${r.found && r.found.length ? `<span>Discoveries <b>${fmt(r.bonus - r.bolts * 10)}</b></span>` : ''}</div>` : ''}
+    ${r.found && r.found.length ? `<div class="found">★ ${r.found.map(esc).join(' · ')}</div>` : ''}
     <div class="sub"><span>Top speed <b>${fmt(r.maxSpeed * 3.6)} km/h</b></span><span>Longest jump <b>${r.bestAir.toFixed(1)}s</b></span></div>
     <div class="btns"><button class="btn" id="res-garage">Back to garage</button><button class="btn primary" id="res-again">Drive again</button></div>
   </div>`, { cls: 'small', dismiss: false });
@@ -342,12 +344,13 @@ export function showResults(r, { newBest, onGarage, onAgain }) {
 export function openHelp() {
   modal(`${head('How to play')}<div class="help">
     <ol>
-      <li><b>Build.</b> Pick a part in the hotbar and click the lift to bolt it on. Parts must touch each other, starting from the seat. Right-click or use <b>Remove</b> to take parts off.</li>
+      <li><b>Walk the garage.</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> run, <kbd>Space</kbd> jump. Drag (or <kbd>Q</kbd>/<kbd>Z</kbd>) to turn the camera, scroll to zoom. Walk up to the shop counter, crates, merge bench or car and press <kbd>E</kbd>.</li>
+      <li><b>Build.</b> Pick a part in the hotbar (<kbd>1</kbd>–<kbd>9</kbd>) and click the build pad to bolt it on. <kbd>R</kbd> rotates, right-click or <kbd>X</kbd> removes, <kbd>P</kbd> paints. Parts must touch each other, starting from the seat.</li>
       <li><b>Every car needs</b> a seat, an engine, fuel and wheels. Wheels ahead of the centre of the car steer.</li>
-      <li><b>Drive.</b> <kbd>W</kbd> gas, <kbd>S</kbd> brake / reverse, <kbd>A</kbd><kbd>D</kbd> steer, <kbd>Shift</kbd> fire boosters, <kbd>R</kbd> flip back over. The run ends when the tank is dry, the hull is wrecked or you flip for good.</li>
+      <li><b>Drive.</b> <kbd>W</kbd> gas, <kbd>S</kbd> brake / reverse, <kbd>A</kbd><kbd>D</kbd> steer, <kbd>Space</kbd> handbrake drift, <kbd>Shift</kbd> boosters, <kbd>C</kbd> camera, <kbd>R</kbd> flip back over. The run ends when the tank is dry, the hull is wrecked, you sink, or you stay flipped.</li>
+      <li><b>The open road.</b> Highways, roads and dirt tracks link towns across desert, grassland, forest and snow. Stop at a gas station to refill once per run, grab fuel cans and bolts on the road, and find landmarks (<b>?</b> on the map) for a +300 bonus. Mind the traffic.</li>
       <li><b>Earn bolts</b> for every metre. Longer runs pay more per metre.</li>
-      <li><b>Upgrade.</b> Buy frame, wheels, fuel and boosters in the Shop. Engines come from crates; merge three of a kind into a rarer, stronger one.</li>
-      <li><b>Ramps</b> appear on the road every few hundred metres. Wings turn jumps into glides.</li>
+      <li><b>Upgrade.</b> Buy frames, wheels, fuel and boosters in the Shop. Engines come from crates; merge three of a kind into a rarer, stronger one.</li>
       <li>Your garage crew earns bolts while you’re away, based on your best distance (${fmt(offlineRate())} / hour right now).</li>
     </ol>
     <p class="note">Progress saves in this browser. <button class="btn" id="reset-save" style="padding:4px 10px;margin-left:6px">Reset save</button></p>
@@ -390,7 +393,7 @@ export function initGarageUi(h) {
 export function setToolUi(tool) {
   document.querySelectorAll('.side-btn.tool').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
   $('paintbar').hidden = tool !== 'paint';
-  $('hint').textContent = tool === 'erase' ? 'Click a part to take it off' : tool === 'paint' ? 'Pick a colour, then click frame, seats or wings' : 'Click to place · right-click to remove · drag to orbit · R rotates';
+  $('hint').textContent = tool === 'erase' ? 'Click a part to take it off' : tool === 'paint' ? 'Pick a colour, then click frame, seats or wings' : 'WASD walk · click to place · right-click to remove · R rotates · E interact';
 }
 
 export function renderTopbar(spec) {

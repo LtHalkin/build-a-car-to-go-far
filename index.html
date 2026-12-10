@@ -60,7 +60,7 @@
     </div>
 
     <div class="hotbar-wrap">
-      <div class="hint" id="hint">WASD walk · drag to look · click to place · right-click to remove</div>
+      <div class="hint" id="hint">WASD walk · drag to look · click to place · right-click to remove · E interact</div>
       <div class="hotbar" id="hotbar"></div>
     </div>
   </div>
@@ -71,6 +71,10 @@
       <div class="hud-chip dist" id="hud-dist">0 m</div>
       <div class="hud-chip earn"><i class="bolt-ico"></i><span id="hud-earn">+0</span></div>
     </div>
+    <div class="mini-wrap"><canvas id="minimap"></canvas><div class="mini-road" id="hud-road">HIGHWAY</div></div>
+    <div class="hud-zone" id="hud-zone"></div>
+    <div class="hud-refuel" id="hud-refuel">⛽ REFUELING…</div>
+    <div id="pops"></div>
     <button class="hud-return" id="btn-return">END RUN</button>
     <div class="hud-air" id="hud-air"></div>
     <div class="hud-msg" id="hud-msg"></div>
@@ -79,7 +83,7 @@
       <div class="dial"><div class="needle" id="hud-needle"></div><div class="hub"></div>
         <span class="tick t0">0</span><span class="tick t1">100</span><span class="tick t2">200</span><span class="tick t3">300</span>
       </div>
-      <div class="readout"><b id="hud-speed">0</b><small>km/h</small></div>
+      <div class="readout"><b id="hud-speed">0</b><small>km/h · gear <span id="hud-gear">1</span></small></div>
     </div>
 
     <div class="gauges-right">
@@ -88,15 +92,15 @@
       <div class="bar boost" id="hud-boost-wrap"><label>BOOST</label><div class="track"><div id="hud-boost-bar"></div></div></div>
     </div>
 
-    <div class="hud-keys">W / ↑ gas · S / ↓ brake · A D steer · Shift boost · <span id="hud-flip">R flip</span> · Esc end</div>
+    <div class="hud-keys">W gas · S brake · A D steer · Space handbrake · Shift boost · C camera · drag to look · <span id="hud-flip">R flip</span> · Esc end</div>
 
     <div class="touch">
       <div class="touch-l">
         <button data-touch="left">◀</button><button data-touch="right">▶</button>
       </div>
       <div class="touch-r">
-        <button data-touch="flip" class="small">FLIP</button>
-        <button data-touch="boost" class="small">BOOST</button>
+        <div class="col"><button data-touch="cam" class="small">CAM</button><button data-touch="flip" class="small">FLIP</button></div>
+        <div class="col"><button data-touch="boost" class="small">BOOST</button><button data-touch="hand" class="small">DRIFT</button></div>
         <button data-touch="brake">BRAKE</button><button data-touch="gas" class="gas">GAS</button>
       </div>
     </div>

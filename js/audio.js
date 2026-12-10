@@ -43,17 +43,30 @@ export function engineStart() {
   engine = { o1, o2, lp, g };
   boost = { n, bg };
 }
-export function engineUpdate(speed, throttle, boosting, running) {
+export function engineUpdate(speed, throttle, boosting, running, rpm) {
   if (!engine) return;
   const t = ctx.currentTime;
-  const f = 38 + speed * 2.2 + throttle * 25;
+  const f = rpm ? 28 + rpm / 60 + throttle * 8 : 38 + speed * 2.2 + throttle * 25;
   engine.o1.frequency.setTargetAtTime(f, t, 0.08);
   engine.o2.frequency.setTargetAtTime(f * 0.5, t, 0.08);
-  engine.lp.frequency.setTargetAtTime(300 + throttle * 900 + speed * 8, t, 0.1);
+  engine.lp.frequency.setTargetAtTime(300 + throttle * 900 + (rpm ? rpm / 8 : speed * 8), t, 0.1);
   engine.g.gain.setTargetAtTime(running ? 0.05 + throttle * 0.07 : 0, t, 0.1);
   boost.bg.gain.setTargetAtTime(boosting ? 0.35 : 0, t, 0.05);
 }
+let skid = null;
+export function skidUpdate(amount) {
+  if (!ctx || muted) return;
+  if (!skid) {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(); n.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 3;
+    const g = ctx.createGain(); g.gain.value = 0;
+    n.connect(bp); bp.connect(g); g.connect(master); n.start();
+    skid = { g };
+  }
+  skid.g.gain.setTargetAtTime(Math.min(0.12, amount * 0.12), ctx.currentTime, 0.06);
+}
 export function engineStop() {
+  if (skid) skid.g.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
   if (!engine) return;
   const t = ctx.currentTime;
   engine.g.gain.setTargetAtTime(0, t, 0.05);
@@ -64,6 +77,7 @@ export function engineStop() {
 }
 
 const SFX = {
+  clang: [[1180, 0.05, 'square', 0.07], [760, 0.09, 'triangle', 0.16], [430, 0.22, 'triangle', 0.12]],
   click: [[660, 0.04, 'square', 0.05]],
   place: [[220, 0.05, 'triangle', 0.18], [330, 0.05, 'triangle', 0.1]],
   erase: [[300, 0.06, 'triangle', 0.15], [180, 0.06, 'triangle', 0.1]],
