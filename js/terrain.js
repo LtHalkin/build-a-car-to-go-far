@@ -5,7 +5,7 @@ import { hash3, noise2, fbm, smooth, mulberry } from './noise.js';
 export const CELL = 420;        // road-graph cell size (one junction per cell)
 export const WATER = -1.5;      // lake surface height
 export const CHUNK = 128;       // prop / terrain chunk size
-const JIT = 105;                // junction jitter
+const JIT = 55;                 // sideways drift of the road at each node
 const STEP = 4;                 // road sample spacing
 const SH = 9;                   // road shoulder blend width
 const BUCKET = 32;
@@ -16,24 +16,69 @@ export const ROAD_TYPES = {
 };
 const mod = (a, n) => ((a % n) + n) % n;
 
+// ------------------------------------------------------------------ zones
+// The course is one long road heading north (+z). It passes through a sequence of
+// zones, each with its own landscape; the area around the start is desert.
+const ZONE_TYPES = ['desert', 'mesa', 'grass', 'forest', 'lakes', 'snow'];
+const ZONE_NAMES = {
+  desert: ['Dust Flats', 'Scorched Plains', 'Sunbaked Basin', 'Bone Dry Barrens'],
+  mesa: ['Red Mesas', 'Canyon Run', 'Rust Buttes', 'Sandstone Pass'],
+  grass: ['Green Meadows', 'Golden Fields', 'Rolling Hills', 'Clover Valley'],
+  forest: ['Pine Forest', 'Deepwood', 'Timber Trail', 'Shadow Pines'],
+  lakes: ['Lake Country', 'Misty Lakes', 'Bluewater Bend', 'Reed Marsh'],
+  snow: ['Frost Peaks', 'Glacier Pass', 'Whiteout Ridge', 'Icecap Summit'],
+};
+const FIRST_LENGTHS = [650, 800, 1000, 1100, 1200, 1300];
+const ZONE_ROAD = { desert: 'highway', mesa: 'road', grass: 'highway', forest: 'road', lakes: 'road', snow: 'dirt' };
+export const ZONES = [];
+function growZones(z) {
+  while (!ZONES.length || ZONES[ZONES.length - 1].end < z) {
+    const k = ZONES.length;
+    const type = ZONE_TYPES[k % ZONE_TYPES.length];
+    const cycle = Math.floor(k / ZONE_TYPES.length);
+    const len = k < FIRST_LENGTHS.length ? FIRST_LENGTHS[k] : 1500 + Math.min(cycle, 6) * 100;
+    const start = k ? ZONES[k - 1].end : -1e9;
+    const end = (k ? start : 0) + len;
+    ZONES.push({ index: k, type, name: ZONE_NAMES[type][cycle % ZONE_NAMES[type].length], start: k ? start : 0, end, road: ZONE_ROAD[type] });
+  }
+}
+export function zoneAt(z) {
+  growZones(z);
+  if (z < ZONES[0].end) return ZONES[0];
+  let lo = 0, hi = ZONES.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ZONES[m].start <= z) lo = m; else hi = m - 1; }
+  return ZONES[lo];
+}
+const BLEND = 140;
+const TW = {
+  desert: { desert: 1, grass: 0, forest: 0, snow: 0, mesa: 0.12, lake: 0 },
+  mesa: { desert: 1, grass: 0, forest: 0, snow: 0, mesa: 1, lake: 0 },
+  grass: { desert: 0, grass: 1, forest: 0, snow: 0, mesa: 0, lake: 0 },
+  forest: { desert: 0, grass: 0, forest: 1, snow: 0, mesa: 0, lake: 0 },
+  lakes: { desert: 0, grass: 0.55, forest: 0.45, snow: 0, mesa: 0, lake: 1 },
+  snow: { desert: 0, grass: 0, forest: 0, snow: 1, mesa: 0, lake: 0 },
+};
 // ------------------------------------------------------------------ biomes
-// b runs snow < forest < grass < desert; the area around the start is always desert.
 export function biomeAt(x, z, out = {}) {
-  let b = fbm(x / 2600 + 3.1, z / 2600 - 7.7, 3) * 1.25;
-  b += 0.6 * (1 - smooth(800, 2400, Math.hypot(x, z - 600)));
-  const desert = smooth(0.12, 0.26, b);
-  const snow = 1 - smooth(-0.42, -0.28, b);
-  const grass = smooth(-0.12, 0.0, b) * (1 - desert);
-  out.desert = desert; out.snow = snow; out.grass = grass;
-  out.forest = Math.max(0, 1 - desert - snow - grass);
-  out.b = b;
+  // wobble the boundaries a little so they are not ruler-straight
+  const zz = z + (fbm(x / 300 + 5.3, z / 300, 2)) * 90;
+  const Z = zoneAt(zz);
+  let A = TW[Z.type], B = null, t = 0;
+  if (Z.index > 0 && zz < Z.start + BLEND) { B = A; A = TW[ZONES[Z.index - 1].type]; t = smooth(Z.start - BLEND, Z.start + BLEND, zz); }
+  else if (zz > Z.end - BLEND) { growZones(Z.end + 1); B = TW[ZONES[Z.index + 1].type]; t = smooth(Z.end - BLEND, Z.end + BLEND, zz); }
+  for (const k of ['desert', 'grass', 'forest', 'snow', 'mesa', 'lake']) out[k] = B ? A[k] + (B[k] - A[k]) * t : A[k];
+  out.b = out.desert - out.snow;
+  out.zone = Z;
   return out;
 }
 const BW = {};
 function bigShape(x, z) { return 0.5 + 0.5 * fbm(x / 480, z / 480, 3); }
-function lakeDepth(x, z, desert) {
+function lakeDepth(x, z, w) {
   const L = fbm(x / 720 + 40, z / 720 - 20, 2);
-  return smooth(0.2, 0.38, L) * 11 * (1 - desert * 0.85) * smooth(250, 600, Math.hypot(x, z));
+  const lw = w.lake, f = (w.grass + w.forest) * 0.35 * (1 - lw) + lw;
+  if (f <= 0) return 0;
+  const thr = 0.2 - 0.15 * lw;
+  return smooth(thr, thr + 0.18, L) * 11 * f * smooth(250, 600, Math.hypot(x, z));
 }
 // Natural ground height (no roads)
 export function baseHeight(x, z) {
@@ -44,30 +89,28 @@ export function baseHeight(x, z) {
   h += noise2(x / 7, z / 7) * 0.18;
   if (w.desert > 0) {
     h += w.desert * (fbm(x / 45, z / 28, 2) * 1.3);
-    h += w.desert * 16 * smooth(0.3, 0.36, fbm(x / 170 + 11, z / 170 - 4, 3));
   }
-  h -= lakeDepth(x, z, w.desert);
+  if (w.mesa > 0) h += w.mesa * 18 * smooth(0.3 - 0.1 * w.mesa, 0.36 - 0.1 * w.mesa, fbm(x / 170 + 11, z / 170 - 4, 3));
+  h -= lakeDepth(x, z, w);
   return h;
 }
 function roadBase(x, z) {
   const w = biomeAt(x, z, BW);
   const amp = w.desert * 9 + w.grass * 7 + w.forest * 13 + w.snow * 30;
   let h = 1.5 + bigShape(x, z) * amp + fbm(x / 110, z / 110, 2) * Math.min(amp, 12) * 0.12;
-  h -= lakeDepth(x, z, w.desert);
+  h -= lakeDepth(x, z, w);
   return Math.max(WATER + 1.6, h);
 }
 
 // ------------------------------------------------------------------ road graph
+// The road runs north from the start: nodes (0, j) for j >= 0, joined by edges n:0:j.
 export function nodePos(i, j) {
   if (i === 0 && j === 0) return { x: 0, z: 0 };
   if (i === 0 && j === 1) return { x: 0, z: CELL };
-  return { x: i * CELL + (hash3(i, j, 1) - 0.5) * 2 * JIT, z: j * CELL + (hash3(i, j, 2) - 0.5) * 2 * JIT };
+  return { x: i * CELL + (hash3(i, j, 1) - 0.5) * 2 * JIT, z: j * CELL + (hash3(i, j, 2) - 0.5) * 2 * 30 };
 }
-const baseN = (i, j) => mod(i, 4) === 0 || hash3(i, j, 3) < 0.58;
-const baseE = (i, j) => mod(j, 4) === 0 || hash3(i, j, 4) < 0.58;
-const deg0 = (i, j) => +baseN(i, j) + +baseN(i, j - 1) + +baseE(i, j) + +baseE(i - 1, j);
-const hasN = (i, j) => baseN(i, j) || deg0(i, j) === 0;
-const hasE = (i, j) => baseE(i, j);
+const hasN = (i, j) => i === 0 && j >= 0;
+const hasE = () => false;
 export function nodeEdgeKeys(i, j) {
   const k = [];
   if (hasN(i, j)) k.push(`n:${i}:${j}`);
@@ -94,21 +137,20 @@ export function getEdge(key) {
   const [dir, si, sj] = key.split(':');
   const i = +si, j = +sj;
   const i2 = dir === 'e' ? i + 1 : i, j2 = dir === 'n' ? j + 1 : j;
-  const highway = dir === 'n' ? mod(i, 4) === 0 : mod(j, 4) === 0;
   const hk = dir === 'n' ? 7 : 8;
-  const type = highway ? 'highway' : hash3(i, j, hk) < 0.55 ? 'road' : 'dirt';
+  const type = zoneAt((j + 0.5) * CELL).road;
   const hw = ROAD_TYPES[type].hw;
   const a = nodePos(i, j), b = nodePos(i2, j2);
   const A = [a.x, a.z], B = [b.x, b.z];
   const dx = B[0] - A[0], dz = B[1] - A[1];
   const L0 = Math.hypot(dx, dz);
   const px = -dz / L0, pz = dx / L0;
-  const k = type === 'highway' ? 0.12 : type === 'road' ? 0.26 : 0.32;
+  const k = type === 'highway' ? 0.08 : type === 'road' ? 0.11 : 0.13;
   let o1 = (hash3(i, j, hk + 10) - 0.5) * 2 * k * L0, o2 = (hash3(i, j, hk + 20) - 0.5) * 2 * k * L0;
   if (key === 'n:0:0') { o1 = 0; o2 = 0.06 * L0; }
   const P1 = [A[0] + dx / 3 + px * o1, A[1] + dz / 3 + pz * o1];
   const P2 = [A[0] + (2 * dx) / 3 + px * o2, A[1] + (2 * dz) / 3 + pz * o2];
-  const wig = type === 'dirt' ? (hash3(i, j, hk + 30) - 0.5) * 30 : 0;
+  const wig = type === 'dirt' ? (hash3(i, j, hk + 30) - 0.5) * 10 : 0;
   // dense polyline, then resample by arc length
   const N = Math.ceil(L0 / 1.5);
   const dense = [];
@@ -164,7 +206,7 @@ export function getEdge(key) {
     e.ramps.push({ s0, len, H });
   }
   if (key === 'n:0:0') e.ramps = [{ s0: 240, len: 26, H: 2.2 }];
-  // pickups: lines of bolts and the odd fuel can
+  // pickups: lines of bolts
   let id = 0;
   for (let s = 55; s < L - 55; s += 95) {
     const roll = rr();
@@ -172,7 +214,7 @@ export function getEdge(key) {
     if (e.ramps.some((q) => s > q.s0 - 20 && s < q.s0 + q.len + 40)) continue;
     if (roll < (type === 'highway' ? 0.35 : 0.5)) {
       for (let c = 0; c < 5; c++) e.pickups.push({ id: `${key}:${id++}`, kind: 'bolt', s: s + c * 3.2, lane });
-    } else if (roll > 0.92) e.pickups.push({ id: `${key}:${id++}`, kind: 'fuel', s, lane });
+    }
   }
   // a line of bolts flying off every ramp
   for (const q of e.ramps) for (let c = 0; c < 4; c++) e.pickups.push({ id: `${key}:${id++}`, kind: 'bolt', s: q.s0 + q.len + 8 + c * 5, lane: 0, air: q.H + 1.5 + Math.sin((c / 3) * Math.PI) * 1.5 });
@@ -329,7 +371,14 @@ export function surfaceAt(x, z) {
 }
 
 // ------------------------------------------------------------------ nodes: towns & landmarks
-const SYL_A = ['Dry', 'Red', 'Copper', 'Pine', 'Cedar', 'Frost', 'Dust', 'Sun', 'Eagle', 'Coyote', 'Silver', 'Iron', 'Willow', 'Gravel', 'Maple', 'Stone'];
+const SYL_A = {
+  desert: ['Dry', 'Dust', 'Sun', 'Coyote', 'Gravel', 'Cactus'],
+  mesa: ['Red', 'Copper', 'Eagle', 'Iron', 'Rust', 'Canyon'],
+  grass: ['Clover', 'Maple', 'Meadow', 'Willow', 'Barley', 'Honey'],
+  forest: ['Pine', 'Cedar', 'Oak', 'Timber', 'Fern', 'Moss'],
+  lakes: ['Reed', 'Heron', 'Willow', 'Silver', 'Mill', 'Brook'],
+  snow: ['Frost', 'Ice', 'Snow', 'Silver', 'Winter', 'Stone'],
+};
 const SYL_B = ['ville', 'ton', ' Springs', ' Gulch', ' Crossing', ' Flats', ' Ridge', ' Hollow', ' Junction', ' Falls', ' Creek', ' Bend'];
 export const LANDMARKS = {
   tower: { name: 'Signal Peak Tower', icon: '📡' },
@@ -357,11 +406,13 @@ export function nodeInfo(i, j) {
   N = { i, j, key: k, x: p.x, z: p.z, y: nodeY(i, j), edges: keys, kind: 'none', name: '', buildings: [], lamps: [], gas: null, landmark: null, boxes: [], camBoxes: [], cyls: [], spheres: [], hw: 0 };
   nodes.set(k, N);
   for (const ek of keys) N.hw = Math.max(N.hw, getEdge(ek).hw);
-  const h = hash3(i, j, 5);
+  // along the road: town, open road, landmark, open road, town, ...
+  const slot = j <= 2 ? -1 : (j - 3) % 4;
   if (i === 0 && j === 0) N.kind = 'start';
   else if (base < WATER + 0.8) N.kind = 'none';
-  else if ((i === 0 && j === 1) || (h < 0.3 && !(i === 0 && j === 2))) N.kind = 'town';
-  else if ((i === 0 && j === 2) || h < 0.48) N.kind = 'landmark';
+  else if (!keys.length) N.kind = 'none';
+  else if (j === 1 || slot === 1) N.kind = 'town';
+  else if (j === 2 || slot === 3) N.kind = 'landmark';
   if (N.kind === 'town') buildTown(N);
   if (N.kind === 'landmark') buildLandmark(N);
   return N;
@@ -385,8 +436,8 @@ const BTYPES = [
 ];
 function buildTown(N) {
   const rnd = mulberry(Math.floor(hash3(N.i, N.j, 9) * 1e9));
-  N.name = N.i === 0 && N.j === 1 ? 'Bolt Junction' : SYL_A[Math.floor(rnd() * SYL_A.length)] + SYL_B[Math.floor(rnd() * SYL_B.length)];
-  const wantGas = (N.i === 0 && N.j === 1) || rnd() < 0.65;
+  N.name = N.i === 0 && N.j === 1 ? 'Bolt Junction' : ((A) => A[Math.floor(rnd() * A.length)])(SYL_A[zoneAt(N.z).type]) + SYL_B[Math.floor(rnd() * SYL_B.length)];
+  rnd(); const wantGas = false; // no refuelling on the road: the tank is all you get
   const placed = [];
   const fits = (x, z, w, d, yaw, own) => {
     const r = Math.hypot(w, d) / 2;
@@ -454,7 +505,9 @@ function buildTown(N) {
 }
 
 function buildLandmark(N) {
-  const type = N.i === 0 && N.j === 2 ? 'wrench' : LM_TYPES[Math.floor(hash3(N.i, N.j, 12) * LM_TYPES.length)];
+  // landmarks sit at j = 2, 6, 10, ... and work through every type in turn
+  const order = ['wrench', ...LM_TYPES.filter((t) => t !== 'wrench')];
+  const type = order[Math.max(0, Math.round((N.j - 2) / 4)) % order.length];
   // place it in the most open direction from the junction
   let best = null, bs = -1;
   for (let a = 0; a < 12; a++) {

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { bake } from './models.js';
 import {
-  CHUNK, CELL, WATER, heightRaw, heightAt, baseHeight, biomeAt, roadNear, chunkProps, loadedEdges, getEdge, nodeInfo,
+  CHUNK, CELL, WATER, heightRaw, heightAt, baseHeight, biomeAt, roadNear, chunkProps, loadedEdges, getEdge, nodeInfo, zoneAt, ZONES,
   nodeEdgeKeys, dynamicBoxes, ensureAround, LANDMARKS,
 } from './terrain.js';
 import {
@@ -205,6 +205,23 @@ export class World {
     }
     // pickups
     const bolts = e.pickups.filter((p) => p.kind === 'bolt');
+    // "entering" signs where the road crosses into a new zone
+    const za = zoneAt(Math.min(e.zs[0], e.zs[e.n - 1])), zb = zoneAt(Math.max(e.zs[0], e.zs[e.n - 1]));
+    for (let k = za.index + 1; k <= zb.index; k++) {
+      const zone = ZONES[k];
+      let n = 1;
+      while (n < e.n - 2 && e.zs[n] < zone.start) n++;
+      const [tx, tz] = tangent(e, n);
+      for (const side of [1, -1]) {
+        const sg = makeSignpost(zone.name, side > 0 ? `ENTERING · ZONE ${k + 1}` : `${(zone.start / 1000).toFixed(1)} KM`, false, true);
+        const off = e.hw + 3;
+        const x = e.xs[n] - tz * off * side, z = e.zs[n] + tx * off * side;
+        sg.position.set(x, heightRaw(x, z, true), z);
+        sg.rotation.y = Math.atan2(-tx, -tz);
+        sg.scale.setScalar(1.5);
+        g.add(sg);
+      }
+    }
     const view = { e, g, bolts, coinMesh: null, fuels: [] };
     if (bolts.length) {
       view.coinMesh = new THREE.InstancedMesh(boltGeometry(), boltMaterial(), bolts.length);
@@ -369,7 +386,8 @@ export class World {
         N.gasRing = ring;
       }
       const s = makeSignpost(N.name, 'WELCOME', false, true);
-      const e = getEdge(N.edges[0]);
+      // put it on the road you arrive by (from the south)
+      const e = getEdge(N.edges.find((k) => getEdge(k).j2 === N.j && getEdge(k).i2 === N.i) || N.edges[0]);
       const fromStart = e.i === N.i && e.j === N.j;
       const n = Math.round(((fromStart ? 190 : e.L - 190) / e.L) * (e.n - 1));
       const nn = Math.max(1, Math.min(e.n - 2, n));
@@ -426,6 +444,7 @@ export class World {
       const ci = Math.round(px / CELL), cj = Math.round(pz / CELL);
       for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) {
         const N = nodeInfo(i, j);
+        if (!N.edges.length) continue;
         const d = Math.hypot(N.x - px, N.z - pz);
         const k = N.key;
         if (d < 560 && !this.nodeViews.has(k)) {

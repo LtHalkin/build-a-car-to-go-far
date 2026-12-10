@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ITEMS, earningsFor } from './data.js';
 import { makePart, bake, envFor } from './models.js';
 import { World } from './world.js';
-import { heightAt, startPose, WATER, CELL, nodeInfo, LANDMARKS, roadNear, biomeAt, cameraBoxesNear } from './terrain.js';
+import { heightAt, startPose, WATER, CELL, nodeInfo, LANDMARKS, roadNear, biomeAt, cameraBoxesNear, zoneAt } from './terrain.js';
 import { Vehicle } from './physics.js';
 import { Minimap } from './minimap.js';
 import { engineStart, engineUpdate, engineStop, skidUpdate, sfx } from './audio.js';
@@ -261,6 +261,8 @@ export class DriveMode {
     this.world.reset();
     this.world.update(pose.x, pose.z, 0, this.discovered());
     this.distance = 0;
+    this.startZ = pose.z;
+    this.zoneIdx = 0;
     this.bonus = 0;
     this.boltsGot = 0;
     this.found = [];
@@ -388,7 +390,7 @@ export class DriveMode {
     const name = town ? town.name : '';
     if (name !== this.zone) {
       this.zone = name;
-      if (name) this.zoneBanner(name, town.gas ? (this.usedStations.has(town.key) ? 'POP. SMALL · FUEL USED' : 'POP. SMALL · FUEL STATION ⛽') : 'POP. TINY');
+      if (name) this.zoneBanner(name, `TOWN · ${zoneAt(town.z).name.toUpperCase()}`);
     }
     $('hud-refuel').classList.toggle('show', this.refueling);
   }
@@ -408,11 +410,13 @@ export class DriveMode {
         steps++;
       }
       this.time += dt;
-      // odometer
-      const dx = veh.p.x - this.lastXZ[0], dz = veh.p.z - this.lastXZ[1];
-      const step = Math.hypot(dx, dz);
-      if (step < 30) this.distance += step;
-      this.lastXZ = [veh.p.x, veh.p.z];
+      // distance is how far along the road (north) the car has got
+      this.distance = Math.max(this.distance, veh.p.z - this.startZ);
+      const Z = zoneAt(veh.p.z);
+      if (Z.index !== this.zoneIdx) {
+        if (Z.index > this.zoneIdx) { this.zoneBanner(Z.name, `ZONE ${Z.index + 1} · ${(Z.start / 1000).toFixed(1)} KM`); sfx('discover'); }
+        this.zoneIdx = Z.index;
+      }
       const sp = veh.speed();
       this.maxSpeed = Math.max(this.maxSpeed, sp);
       if (!veh.grounded) this.bestAir = Math.max(this.bestAir, veh.airTime);
@@ -586,7 +590,7 @@ export class DriveMode {
       const cars = this.world.traffic.cars.map((c) => c.mesh.position);
       this.minimap.draw(veh.p.x, veh.p.z, Math.atan2(f.x, f.z), this.discovered(), cars);
       const rq = roadNear(veh.p.x, veh.p.z);
-      $('hud-road').textContent = rq.edge && rq.d < rq.hw + 1 ? { highway: 'HIGHWAY', road: 'ROAD', dirt: 'DIRT TRACK' }[rq.edge.type] : 'OFF ROAD';
+      $('hud-road').textContent = zoneAt(veh.p.z).name.toUpperCase() + (rq.edge && rq.d < rq.hw + 1 ? '' : ' · OFF ROAD');
     }
   }
 

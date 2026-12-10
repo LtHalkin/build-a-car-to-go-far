@@ -348,7 +348,7 @@ export function openHelp() {
       <li><b>Build.</b> Pick a part in the hotbar (<kbd>1</kbd>–<kbd>9</kbd>) and click the build pad to bolt it on. <kbd>R</kbd> rotates, right-click or <kbd>X</kbd> removes, <kbd>P</kbd> paints. Parts must touch each other, starting from the seat.</li>
       <li><b>Every car needs</b> a seat, an engine, fuel and wheels. Wheels ahead of the centre of the car steer.</li>
       <li><b>Drive.</b> <kbd>W</kbd> gas, <kbd>S</kbd> brake / reverse, <kbd>A</kbd><kbd>D</kbd> steer, <kbd>Space</kbd> handbrake drift, <kbd>Shift</kbd> boosters, <kbd>C</kbd> camera, <kbd>R</kbd> flip back over. The run ends when the tank is dry, the hull is wrecked, you sink, or you stay flipped.</li>
-      <li><b>The open road.</b> Highways, roads and dirt tracks link towns across desert, grassland, forest and snow. Stop at a gas station to refill once per run, grab fuel cans and bolts on the road, and find landmarks (<b>?</b> on the map) for a +300 bonus. Mind the traffic.</li>
+      <li><b>The long road.</b> One road runs north through zone after zone: dust flats, red mesas, meadows, pine forest, lake country, frost peaks and beyond. Your distance is how far along the road you get. There's no fuel on the road, so the tank you build with is all you get. Grab bolts on the way, find landmarks (<b>?</b> on the map) for +300, and mind the traffic.</li>
       <li><b>Earn bolts</b> for every metre. Longer runs pay more per metre.</li>
       <li><b>Upgrade.</b> Buy frames, wheels, fuel and boosters in the Shop. Engines come from crates; merge three of a kind into a rarer, stronger one.</li>
       <li>Your garage crew earns bolts while you’re away, based on your best distance (${fmt(offlineRate())} / hour right now).</li>
