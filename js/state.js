@@ -77,17 +77,21 @@ export function commit() {
 
 // ---------- admin panel (unlocked with a code, saved with the game)
 export const ADMIN_CODE = 'alan';
-export const ADMIN_DEFAULTS = { noTimers: true, instantCrates: true, speed: 1, power: 1, infFuel: false, god: false, evRate: 1 };
+export const ADMIN_DEFAULTS = { noTimers: true, instantCrates: true, speed: 1, power: 1, infFuel: false, god: false, evRate: 1, traffic: 1, tod: 0 };
 // during online races the driving cheats are off so everyone races fair
 export const runtime = { racing: false };
-const RACE_OFF = new Set(['infFuel', 'god', 'power', 'speed', 'lowGrav', 'flips', 'magnet', 'noTraffic', 'jump']);
+const RACE_OFF = new Set(['infFuel', 'god', 'power', 'speed', 'lowGrav', 'flips', 'magnet', 'traffic', 'jump']);
 const raceOff = (k) => runtime.racing && RACE_OFF.has(k);
 export const adminOn = (k) => !raceOff(k) && !!(state.admin && state.adminOpts && state.adminOpts[k]);
 export const adminNum = (k) => (raceOff(k) ? 1 : (state.admin && state.adminOpts && +state.adminOpts[k]) || 1);
 export const gameSpeed = () => adminNum('speed');
+// a setting whose value can be 0 (traffic level, time of day): `def` when not an admin or racing
+export const adminVal = (k, def) => (raceOff(k) || !state.admin || !state.adminOpts || state.adminOpts[k] == null ? def : +state.adminOpts[k]);
 
 // ---------- redeem codes (each one works once per save)
 const CODES = { lthalkin: 100000000000, starter: 10000 };
+// bolt codes are checked here; anything else might be an admin code, which the server checks when online
+export const isBoltCode = (raw) => !!CODES[String(raw || '').trim().toLowerCase()];
 export function redeemCode(raw) {
   const code = String(raw || '').trim().toLowerCase();
   if (!code) return { ok: false, msg: 'Type a code first.' };

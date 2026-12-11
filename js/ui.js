@@ -1,5 +1,5 @@
 import { ITEMS, CRATES, SHOP_TABS, RARITIES, RARITY_INDEX, PAINTS, ENGINE_TYPES, rollCrate } from './data.js';
-import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave, redeemCode, adminOn, ADMIN_DEFAULTS, ADMIN_CODE, restockNow, save } from './state.js';
+import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave, redeemCode, adminOn, ADMIN_DEFAULTS, ADMIN_CODE, restockNow, save, isBoltCode } from './state.js';
 import * as THREE from 'three';
 import { partIcon, makePart } from './models.js';
 import { crateIcon, makeCrate, Stage } from './crates.js';
@@ -381,12 +381,22 @@ export function openCodes() {
   setTimeout(() => input.focus(), 50);
   $('code-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    // online, anything that isn't a bolts code goes to the server: admin codes can be changed there
+    const typed = input.value.trim().toLowerCase();
+    if (typed && net.online && !isBoltCode(typed)) {
+      const msg = $('code-msg');
+      msg.className = 'code-msg'; msg.textContent = 'Checking…';
+      pendingCode = typed;
+      net.send({ t: 'admin', code: typed });
+      return;
+    }
     const r = redeemCode(input.value);
     const msg = $('code-msg');
     msg.className = 'code-msg ' + (r.ok ? 'good' : 'bad');
     if (r.ok && r.admin) {
       sfx('legendary');
-      net.send({ t: 'admin', code: ADMIN_CODE });
+      state.adminCode = ADMIN_CODE; commit();
+      sfx('adminon');
       refreshAdminBtn();
       openAdmin();
       return;
@@ -407,7 +417,7 @@ export function openCodes() {
 export function refreshAdminBtn() {
   for (const id of ['btn-admin', 'btn-adm-drive']) { const b = $(id); if (b) b.hidden = !state.admin; }
 }
-const SPEEDS = [1, 2, 3, 5];
+const SPEEDS = [0.5, 1, 2, 3, 5];
 const POWERS = [1, 2, 5, 10];
 const GIVE_N = [1, 10, 100, 1000];
 let admSel = { item: null, n: 10, bolts: 1000000, secs: 300 };
@@ -415,8 +425,10 @@ const LIVE_SECS = [[60, '1 min'], [300, '5 min'], [900, '15 min'], [3600, '1 hou
 export function openAdmin() {
   if (!state.admin) return;
   const o = (state.adminOpts = { ...ADMIN_DEFAULTS, ...(state.adminOpts || {}) });
-  if (net.online && !net.admin) net.send({ t: 'admin', code: ADMIN_CODE });
+  if ('noTraffic' in o) { if (o.noTraffic) o.traffic = 0; delete o.noTraffic; } // older saves
+  if (net.online && !net.admin) net.send({ t: 'admin', code: state.adminCode || ADMIN_CODE });
   const tog = (k, name, note) => `<button class="adm-tog ${o[k] ? 'on' : ''}" data-tog="${k}"><span class="sw"><i></i></span><span><b>${name}</b><small>${note}</small></span></button>`;
+  const segL = (k, vals, name) => `<div class="adm-seg"><b>${name}</b><div>${vals.map(([v, label]) => `<button class="${o[k] === v ? 'on' : ''}" data-seg="${k}" data-v="${v}">${label}</button>`).join('')}</div></div>`;
   const seg = (k, vals, name) => `<div class="adm-seg"><b>${name}</b><div>${vals.map((v) => `<button class="${o[k] === v ? 'on' : ''}" data-seg="${k}" data-v="${v}">${v}×</button>`).join('')}</div></div>`;
   // every part, grouped like the shop
   const groups = new Map();
@@ -434,9 +446,10 @@ export function openAdmin() {
       ${tog('lowGrav', 'Moon gravity', 'Huge floaty jumps on the road')}
       ${tog('flips', 'Unlimited flips', 'Flip back over as often as you like')}
       ${tog('magnet', 'Bolt magnet', 'Grab bolts from 10 m away')}
-      ${tog('noTraffic', 'Empty roads', 'No traffic on the road')}
       ${tog('jump', 'Rocket jump', 'Press J while driving to launch')}
     </div>
+    ${segL('traffic', [[0, 'None'], [1, 'Normal'], [3, 'Heavy']], 'Traffic')}
+    ${segL('tod', [[0, '☀️ Day'], [1, '🌅 Sunset'], [2, '🌙 Night']], 'Time of day')}
     ${seg('speed', SPEEDS, 'Game speed')}
     ${seg('power', POWERS, 'Engine power')}
     <h4 class="adm-h">Admin events</h4>
@@ -448,6 +461,9 @@ export function openAdmin() {
     <div class="adm-row">
       <input id="adm-ann" type="text" maxlength="120" placeholder="${net.online ? 'A message for everyone on your street' : 'Go online to announce'}" aria-label="Announcement" ${net.online ? '' : 'disabled'}>
       <button class="btn primary" data-act="ann" ${net.online ? '' : 'disabled'}>Announce</button>
+    </div>
+    <div class="adm-acts">
+      <button class="btn" data-act="callrace" ${net.online ? '' : 'disabled'}>🏁 Call a race for everyone</button>
     </div>
     <h4 class="adm-h">Road events</h4>
     ${seg('evRate', [1, 2, 4], 'How often')}
@@ -478,6 +494,20 @@ export function openAdmin() {
       <select id="adm-zone" aria-label="Zone">${zones.map((z) => `<option value="${z.start}">${esc(z.name)} · ${fmt(z.start)} m</option>`).join('')}</select>
       <button class="btn primary" data-act="zone">Start a drive here</button>
     </div>
+    <div class="adm-row">
+      <input id="adm-dist" type="number" min="0" max="200000" step="100" placeholder="Any distance, in metres" aria-label="Distance in metres">
+      <button class="btn" data-act="dist">Jump there</button>
+    </div>
+    <div class="adm-acts">
+      <button class="btn" data-act="fix">🔧 Repair, refuel &amp; reset flips</button>
+    </div>
+    ${net.master ? `<h4 class="adm-h">👑 Master</h4>
+    <p class="note">The admin code right now: <b id="adm-code-cur">${esc(net.adminCode || '')}</b>. Changing it locks everyone who used the old one.</p>
+    <div class="adm-row">
+      <input id="adm-newcode" type="text" maxlength="20" placeholder="New admin code (3-20 letters or numbers)" aria-label="New admin code">
+      <button class="btn primary" data-act="setcode">Change code</button>
+    </div>
+    <p class="note">Kick and Take admin buttons are next to each player below. A kicked player can’t come back to this street for 10 minutes.</p>` : ''}
     <h4 class="adm-h">Players</h4>
     <div id="adm-players" class="adm-players"></div>
     <div class="adm-foot"><button class="btn ghost" data-act="lock">Lock admin</button><button class="btn primary" data-close>Done</button></div>
@@ -492,19 +522,20 @@ export function openAdmin() {
     const k = b.dataset.tog;
     o[k] = !o[k];
     b.classList.toggle('on', o[k]);
+    sfx(o[k] ? 'powerup' : 'powerdown');
     if (k === 'noTimers' && !o[k]) restockNow();
-    commit(); sfx('click');
+    commit();
   }));
   bd.querySelectorAll('[data-seg]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.seg;
     o[k] = +b.dataset.v;
     bd.querySelectorAll(`[data-seg="${k}"]`).forEach((x) => x.classList.toggle('on', x === b));
-    commit(); sfx('click');
+    commit(); sfx('zap');
   }));
   bd.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.act;
-    if (a === 'restock') { restockNow(); done('Shop restocked'); }
-    else if (a === 'restockall') { restockNow(); commit(); net.send({ t: 'rst' }); sfx('click'); }
+    if (a === 'restock') { restockNow(); done('Shop restocked'); sfx('register'); }
+    else if (a === 'restockall') { restockNow(); commit(); net.send({ t: 'rst' }); sfx('register'); }
     else if (a === 'm') { state.bolts += 1e6; done('+1,000,000 bolts'); }
     else if (a === 'b') { state.bolts += 1e9; done('+1,000,000,000 bolts'); }
     else if (a === 'addb') { const v = amount(); state.bolts += v; done(`+${fmt(v)} bolts`); }
@@ -513,10 +544,22 @@ export function openAdmin() {
     else if (a === 'parts') { for (const id of Object.keys(ITEMS)) addItem(id, 10); done('+10 of every part'); }
     else if (a === 'zone') { const z = +$('adm-zone').value || 0; closeModal(); if (hooks.driveAt) hooks.driveAt(z); }
     else if (a === 'lock') { state.admin = false; commit(); refreshAdminBtn(); closeModal(); toast('Admin locked. Type the code again to unlock.'); }
+    else if (a === 'dist') { const m = Math.max(0, Math.min(200000, Math.floor(+$('adm-dist').value || 0))); closeModal(); if (hooks.driveAt) hooks.driveAt(m); }
+    else if (a === 'fix') { if (hooks.fixCar && hooks.fixCar()) { toast('Car repaired and refuelled', true); sfx('refuel'); } else toast('Only during a solo drive'); }
+    else if (a === 'callrace') {
+      net.send({ t: 'rj' });
+      net.send({ t: 'ann', text: '🏁 Race lobby open! Press Race to join' });
+      closeModal(); toast('Race lobby opened for the street', true);
+    }
+    else if (a === 'setcode') {
+      const c = $('adm-newcode').value.trim().toLowerCase();
+      if (!/^[a-z0-9]{3,20}$/.test(c)) { toast('Use 3-20 letters or numbers'); sfx('error'); return; }
+      net.send({ t: 'setcode', code: c }); sfx('click');
+    }
     else if (a === 'ann') {
       const t = $('adm-ann').value.trim();
       if (!t) { toast('Type a message first'); return; }
-      net.send({ t: 'ann', text: t }); $('adm-ann').value = ''; toast('Announced to the street', true); sfx('click');
+      net.send({ t: 'ann', text: t }); $('adm-ann').value = ''; toast('Announced to the street', true);
     }
   }));
   $('adm-secs').addEventListener('change', (e) => { admSel.secs = +e.target.value; });
@@ -549,9 +592,14 @@ function renderAdminPlayers() {
   if (!el) return;
   if (!net.online) { el.innerHTML = '<p class="note">Players on Garage Row show up here when you’re online.</p>'; return; }
   const list = [...net.players.values()];
-  const row = (id, name) => `<div class="adm-pl"><span>${esc(name)}</span><button class="btn" data-gift="bolts" data-to="${id}">Send bolts</button><button class="btn" data-gift="item" data-to="${id}">Send part</button></div>`;
+  const row = (id, name) => `<div class="adm-pl"><span>${esc(name)}</span><button class="btn" data-gift="bolts" data-to="${id}">Send bolts</button><button class="btn" data-gift="item" data-to="${id}">Send part</button>${net.master && id !== 'all' ? `<button class="btn" data-unadmin="${id}">Take admin</button><button class="btn danger" data-kick="${id}" data-name="${esc(name)}">Kick</button>` : ''}</div>`;
   el.innerHTML = (list.length ? list.map((p) => row(p.id, p.name)).join('') + row('all', 'Everyone') : '<p class="note">Nobody else is on Garage Row right now.</p>')
     + '<p class="note">Sends the bolts amount or the part and count chosen above.</p>';
+  el.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => {
+    if (!confirm(`Kick ${b.dataset.name} off the street for 10 minutes?`)) return;
+    net.send({ t: 'kick', to: +b.dataset.kick }); sfx('kick');
+  }));
+  el.querySelectorAll('[data-unadmin]').forEach((b) => b.addEventListener('click', () => { net.send({ t: 'unadmin', to: +b.dataset.unadmin }); sfx('powerdown'); }));
   el.querySelectorAll('[data-gift]').forEach((b) => b.addEventListener('click', () => {
     const to = b.dataset.to === 'all' ? 'all' : +b.dataset.to;
     const v = Math.floor(+$('adm-bolts').value || 0);
@@ -560,10 +608,50 @@ function renderAdminPlayers() {
     sfx('click');
   }));
 }
+// admin code answers from the server
+let pendingCode = null;
+const adminPanelOpen = () => !!(openModal && openModal.querySelector('.admin'));
+net.on('adminok', (m) => {
+  if (pendingCode) {
+    state.admin = true;
+    state.adminCode = pendingCode;
+    state.adminOpts = { ...ADMIN_DEFAULTS, ...(state.adminOpts || {}) };
+    pendingCode = null;
+    commit();
+    refreshAdminBtn();
+    sfx('adminon');
+    if (m.level === 'master') showAnnounce('👑 MASTER ADMIN', 'You can change the admin code and kick players');
+    openAdmin();
+  } else if (adminPanelOpen() && m.level === 'master') openAdmin(); // show the master tools
+});
+net.on('adminno', (m) => {
+  if (pendingCode) {
+    pendingCode = null;
+    const msg = $('code-msg');
+    if (msg) { msg.className = 'code-msg bad'; msg.textContent = m.slow ? 'Too many tries. Wait a minute.' : 'That code doesn’t exist.'; }
+    sfx('erase');
+    return;
+  }
+  if (!state.admin || m.slow) return;
+  // the code we unlocked with no longer works, or a master took admin away
+  state.admin = false;
+  commit();
+  refreshAdminBtn();
+  if (adminPanelOpen()) closeModal();
+  showAnnounce('Admin locked', m.removed ? `${m.by} took your admin away` : 'The admin code was changed. Ask for the new one.');
+  sfx('powerdown');
+});
+net.on('setcodeok', (m) => {
+  toast(`Admin code changed to “${m.code}”`, true); sfx('adminon');
+  const cur = $('adm-code-cur'); if (cur) cur.textContent = m.code;
+  const inp = $('adm-newcode'); if (inp) inp.value = '';
+});
+net.on('kickok', (m) => toast(`${m.name} was kicked for 10 minutes`, true));
+net.on('kicked', (reason) => { showAnnounce('Kicked', reason); toast(reason); sfx('kick'); });
 net.on('join', renderAdminPlayers);
 net.on('leave', renderAdminPlayers);
 net.on('status', renderAdminPlayers);
-net.on('giftok', (m) => toast(`Sent ${m.bolts ? `${fmt(m.bolts)} bolts` : `${m.n} × ${ITEMS[m.item] ? ITEMS[m.item].name : m.item}`} to ${m.to}`, true));
+net.on('giftok', (m) => sfx('coin') || toast(`Sent ${m.bolts ? `${fmt(m.bolts)} bolts` : `${m.n} × ${ITEMS[m.item] ? ITEMS[m.item].name : m.item}`} to ${m.to}`, true));
 net.on('rstok', (m) => toast(`Restocked the shop for ${m.count ? `you and ${m.count} other${m.count > 1 ? 's' : ''}` : 'you (nobody else is on the street)'}`, true));
 // an admin restocked everyone's shop: every crate back to full, restock timer reset
 net.on('rst', (m) => {
@@ -571,7 +659,7 @@ net.on('rst', (m) => {
   commit();
   if (openModal && $('restock')) renderShop();
   showAnnounce('🛒 SHOP RESTOCKED!', `${m.from} filled every crate back up`);
-  sfx('buy');
+  sfx('register');
 });
 // receiving a gift from an admin
 net.on('gift', (m) => {
@@ -581,7 +669,7 @@ net.on('gift', (m) => {
   if (!got.length) return;
   commit();
   toast(`🎁 ${m.from} sent you ${got.join(' and ')}!`, true);
-  sfx('legendary');
+  sfx('gift');
 });
 
 export function showOffline(amount) {

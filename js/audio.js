@@ -92,14 +92,33 @@ const SFX = {
   discover: [[523, 0.12, 'triangle', 0.12], [659, 0.12, 'triangle', 0.12], [784, 0.12, 'triangle', 0.12], [1047, 0.35, 'triangle', 0.12]],
   refuel: [[440, 0.08, 'sine', 0.1], [660, 0.08, 'sine', 0.1], [880, 0.16, 'sine', 0.1]],
   legendary: [[523, 0.1, 'square', 0.1], [659, 0.1, 'square', 0.1], [784, 0.1, 'square', 0.1], [1047, 0.3, 'square', 0.1]],
+  // admin
+  adminon: [[262, 0.07, 'sawtooth', 0.06], [392, 0.07, 'sawtooth', 0.06], [523, 0.07, 'sawtooth', 0.06], [784, 0.07, 'sawtooth', 0.06], [1047, 0.4, 'square', 0.08]],
+  powerup: [[440, 0.05, 'square', 0.05], [660, 0.05, 'square', 0.05], [990, 0.09, 'square', 0.05]],
+  powerdown: [[660, 0.05, 'square', 0.05], [440, 0.05, 'square', 0.05], [262, 0.12, 'square', 0.05]],
+  fanfare: [[392, 0.12, 'square', 0.09], [392, 0.08, 'square', 0.09], [523, 0.12, 'square', 0.09], [659, 0.12, 'square', 0.09], [784, 0.22, 'square', 0.09], [659, 0.1, 'square', 0.09], [784, 0.5, 'square', 0.1]],
+  evend: [[784, 0.12, 'triangle', 0.1], [659, 0.12, 'triangle', 0.1], [523, 0.12, 'triangle', 0.1], [392, 0.35, 'triangle', 0.1]],
+  announce: [[880, 0.3, 'sine', 0.16], [698, 0.3, 'sine', 0.16], [784, 0.3, 'sine', 0.16], [523, 0.6, 'sine', 0.16]],
+  register: [[1568, 0.05, 'square', 0.06], [2093, 0.06, 'square', 0.06], [2637, 0.3, 'triangle', 0.08]],
+  gift: [[1047, 0.06, 'triangle', 0.1], [1319, 0.06, 'triangle', 0.1], [1568, 0.06, 'triangle', 0.1], [2093, 0.06, 'triangle', 0.1], [2637, 0.3, 'triangle', 0.1]],
+  kick: [[220, 0.08, 'sawtooth', 0.1], [165, 0.1, 'sawtooth', 0.1], [110, 0.35, 'sawtooth', 0.1]],
+  zap: [[1760, 0.04, 'square', 0.05], [880, 0.04, 'square', 0.05], [1760, 0.08, 'square', 0.05]],
+};
+// noise-based sounds: [filter, start Hz, end Hz, length s, volume]
+const NOISE = {
+  crash: ['lowpass', 900, 900, 0.35, 0.5],
+  whoosh: ['bandpass', 400, 2600, 0.5, 0.45],
+  boom: ['lowpass', 500, 60, 0.9, 0.9],
 };
 export function sfx(name) {
   if (!ctx || muted) return;
-  if (name === 'crash') {
+  if (NOISE[name]) {
+    const [type, f0, f1, len, vol] = NOISE[name], t = ctx.currentTime;
     const n = ctx.createBufferSource(); n.buffer = noiseBuffer();
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.5, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
-    n.connect(lp); lp.connect(g); g.connect(master); n.start(); n.stop(ctx.currentTime + 0.4);
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    const lp = ctx.createBiquadFilter(); lp.type = type; lp.frequency.setValueAtTime(f0, t); lp.frequency.exponentialRampToValueAtTime(f1, t + len);
+    n.connect(lp); lp.connect(g); g.connect(master); n.start(); n.stop(t + len + 0.05);
+    if (name === 'boom') { const o = ctx.createOscillator(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.6); const og = ctx.createGain(); og.gain.setValueAtTime(0.5, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.7); o.connect(og); og.connect(master); o.start(t); o.stop(t + 0.75); }
     return;
   }
   const seq = SFX[name];

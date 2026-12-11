@@ -94,6 +94,14 @@ function boot() {
     rotate: () => garage.rotate(),
     clear: () => garage.clearAll(),
     driveAt: (z) => { startDrive(); if (mode === 'drive' && z > 0) drive.warpTo(z); },
+    // admin: fix the car mid-drive
+    fixCar: () => {
+      if (mode !== 'drive' || drive.ended || !drive.vehicle || drive.race) return false; // not in races: keep them fair
+      const v = drive.vehicle;
+      v.health = drive.spec.health; v.fuel = drive.spec.fuelCap; v.boostLeft = drive.spec.boostImpulse; drive.flipsLeft = 3;
+      document.getElementById('hud-flip').textContent = 'R flip (3)';
+      return true;
+    },
     // admin: start a road event now, starting a drive first if we're in the garage
     roadEvent: (k) => {
       if (mode === 'drive' && drive.race) { ui.toast('Road events are off during races'); return; }

@@ -343,6 +343,11 @@ function tile(tx, tz) {
   if (tiles.size > 2500) tiles.delete(tiles.keys().next().value);
   return t;
 }
+// forget cached heights around a spot (an event added or removed a ramp there)
+export function dirtyHeight(x0, z0, x1, z1) {
+  for (let tx = Math.floor(Math.min(x0, x1) / TILE) - 1; tx <= Math.floor(Math.max(x0, x1) / TILE) + 1; tx++)
+    for (let tz = Math.floor(Math.min(z0, z1) / TILE) - 1; tz <= Math.floor(Math.max(z0, z1) / TILE) + 1; tz++) tiles.delete((tx + 50000) * 100000 + (tz + 50000));
+}
 export function heightAt(x, z) {
   const tx = Math.floor(x / TILE), tz = Math.floor(z / TILE);
   const t = tile(tx, tz);

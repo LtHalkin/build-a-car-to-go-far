@@ -4,9 +4,9 @@ import { makePart, bake, envFor } from './models.js';
 import { World } from './world.js';
 import { heightAt, startPose, WATER, CELL, nodeInfo, LANDMARKS, roadNear, biomeAt, cameraBoxesNear, zoneAt } from './terrain.js';
 import { Vehicle } from './physics.js';
-import { adminOn, adminNum } from './state.js';
+import { adminOn, adminNum, adminVal } from './state.js';
 import { RoadEvents } from './events.js';
-import { liveEvent } from './liveevent.js';
+import { liveEvent, magnetOn } from './liveevent.js';
 import { RaceSession } from './race.js';
 import { Minimap } from './minimap.js';
 import { engineStart, engineUpdate, engineStop, skidUpdate, sfx } from './audio.js';
@@ -41,6 +41,24 @@ function skyDome() {
   mesh.renderOrder = -1;
   return mesh;
 }
+function starField() {
+  const n = 700, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, y = 0.08 + Math.random() * 0.92, r = Math.sqrt(1 - y * y);
+    pos[i * 3] = Math.cos(a) * r * 850; pos[i * 3 + 1] = y * 850; pos[i * 3 + 2] = Math.sin(a) * r * 850;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+  p.visible = false; p.renderOrder = -1;
+  return p;
+}
+// day, sunset and night looks for the sky and lights
+const TOD = [
+  { top: 0x3d8fd6, mid: 0xa9d2ef, bot: 0xf6dcb0, sun: 0xfff0d6, sunI: 2.6, hemi: 1.15, env: 0.35, tint: [1, 1, 1], dir: [-0.45, 0.81, -0.32] },
+  { top: 0x2d4a8a, mid: 0xf29a5c, bot: 0xffc27a, sun: 0xffa060, sunI: 1.7, hemi: 0.72, env: 0.24, tint: [1, 0.74, 0.58], dir: [-0.62, 0.3, -0.72] },
+  { top: 0x040818, mid: 0x0d1634, bot: 0x18203c, sun: 0x9fb8ff, sunI: 0.4, hemi: 0.2, env: 0.06, tint: [0.12, 0.15, 0.25], dir: [0.35, 0.7, 0.6] },
+].map((t) => ({ ...t, top: new THREE.Color(t.top), mid: new THREE.Color(t.mid), bot: new THREE.Color(t.bot), sun: new THREE.Color(t.sun) }));
+const _c1 = new THREE.Color(), _sd = new THREE.Vector3(), _hf = new THREE.Vector3();
 function softSprite() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
@@ -150,7 +168,7 @@ export class DriveMode {
     this.hooks = hooks; // { onRunEnd(result), getDiscovered(), onDiscover(key, name) }
     this.scene = new THREE.Scene();
     this.fogCol = new THREE.Color(0xf2dcb6);
-    this.scene.fog = new THREE.Fog(this.fogCol, 140, 520);
+    this.scene.fog = new THREE.Fog(this.fogCol.clone(), 140, 520); // biome colour × time-of-day tint
     this.scene.environment = envFor(renderer);
     this.scene.environmentIntensity = 0.35;
     this.sky = skyDome();
@@ -165,6 +183,13 @@ export class DriveMode {
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
+    // time of day (admin / Night Drive): headlights, and stars on the sky dome
+    this.head = new THREE.SpotLight(0xfff1c8, 0, 120, 0.6, 0.55, 1);
+    this.head.visible = false; // only switched on at night, so daytime shaders don't pay for it
+    this.scene.add(this.head, this.head.target);
+    this.stars = starField();
+    this.sky.add(this.stars);
+    this.tod = 0;
     this.world = new World(this.scene);
     this.input = { throttle: 0, brake: false, steer: 0, boost: false, handbrake: false };
     this.keys = new Set();
@@ -217,13 +242,43 @@ export class DriveMode {
     el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', (e) => { if (!this.active) return; this.look.zoom = THREE.MathUtils.clamp(this.look.zoom * (1 + Math.sign(e.deltaY) * 0.1), 0.6, 2.2); }, { passive: true });
   }
+  // day → sunset → night, eased so a change fades in over a couple of seconds
+  timeOfDay(dt, veh) {
+    const want = liveEvent() === 'night' ? 2 : adminVal('tod', 0);
+    if (Math.abs(want - this.tod) < 0.002 && this._todDone) { this.scene.fog.color.copy(this.fogCol).multiply(this._tint); return this.placeHead(veh); }
+    this.tod += (want - this.tod) * Math.min(1, dt * 0.9);
+    if (Math.abs(want - this.tod) < 0.002) this.tod = want;
+    const i = Math.min(1, Math.floor(this.tod)), f = this.tod - i, A = TOD[i], B = TOD[i + 1];
+    const u = this.sky.material.uniforms;
+    u.top.value.copy(A.top).lerp(B.top, f); u.mid.value.copy(A.mid).lerp(B.mid, f); u.bot.value.copy(A.bot).lerp(B.bot, f);
+    _sd.set(...A.dir).lerp(_hf.set(...B.dir), f).normalize();
+    u.sunDir.value.copy(_sd).setY(Math.max(0.12, _sd.y - (this.tod > 0.5 && this.tod < 1.5 ? 0.15 : 0))).normalize();
+    this.sunDir = _sd.clone();
+    this.sun.color.copy(A.sun).lerp(B.sun, f);
+    this.sun.intensity = A.sunI + (B.sunI - A.sunI) * f;
+    this.hemi.intensity = A.hemi + (B.hemi - A.hemi) * f;
+    this.scene.environmentIntensity = A.env + (B.env - A.env) * f;
+    this._tint = (this._tint || new THREE.Color()).setRGB(A.tint[0] + (B.tint[0] - A.tint[0]) * f, A.tint[1] + (B.tint[1] - A.tint[1]) * f, A.tint[2] + (B.tint[2] - A.tint[2]) * f);
+    this.scene.fog.color.copy(this.fogCol).multiply(this._tint);
+    const night = Math.max(0, this.tod - 1);
+    this.stars.material.opacity = night; this.stars.visible = night > 0.02;
+    this.head.visible = night > 0.3; this.head.intensity = 70 * night;
+    this._todDone = this.tod === want;
+    this.placeHead(veh);
+  }
+  placeHead(veh) {
+    if (!this.head.visible) return;
+    veh.forward(_hf);
+    this.head.position.set(veh.p.x + _hf.x * 2, veh.p.y + 1.4, veh.p.z + _hf.z * 2);
+    this.head.target.position.set(veh.p.x + _hf.x * 26, veh.p.y - 1.5, veh.p.z + _hf.z * 26);
+  }
   // admin: J launches the car into the air
   rocketJump() {
     if (!this.vehicle || this.ended || !adminOn('jump') || this.time - (this._jumpAt || -9) < 0.8) return;
     this._jumpAt = this.time;
     this.vehicle.v.y = Math.max(this.vehicle.v.y, 0) + 13;
     this.shake = Math.max(this.shake || 0, 0.4);
-    sfx('jump');
+    sfx('whoosh');
   }
   cycleCam() {
     this.camMode = (this.camMode + 1) % 3;
@@ -305,7 +360,7 @@ export class DriveMode {
     this.boltsGot = 0;
     this.found = [];
     this.loot = [];
-    this.doubled = false;
+    this.mult = 1;
     this.usedStations = new Set();
     this.time = 0;
     this.acc = 0;
@@ -402,7 +457,7 @@ export class DriveMode {
     engineStop();
     const distance = Math.max(0, Math.floor(this.distance));
     if (this.race) this.race.end();
-    const mult = this.doubled && !this.race ? 2 : 1;
+    const mult = this.race ? 1 : this.mult;
     this.hooks.onRunEnd({ race: this.race, distance, earned: (earningsFor(distance) + this.bonus) * mult, mult, bonus: this.bonus, bolts: this.boltsGot, found: this.found, loot: this.loot, stunts: this.events.total, events: this.events.count, reason, maxSpeed: this.maxSpeed, bestAir: this.bestAir });
   }
 
@@ -415,7 +470,7 @@ export class DriveMode {
       sfx('clang');
       this.shake = Math.max(this.shake || 0, 0.25);
     }
-    for (const p of this.world.collect(veh.p, adminOn('magnet') ? 10 : Math.max(1.4, veh.radius * 0.8))) {
+    for (const p of this.world.collect(veh.p, magnetOn() ? 10 : Math.max(1.4, veh.radius * 0.8))) {
       if (p.kind === 'bolt') { this.bonus += BOLT_VALUE; this.boltsGot++; sfx('pickup'); this.popText(`+${BOLT_VALUE}`, 'gold'); }
       else { veh.refuel(this.spec.fuelCap * 0.35); sfx('refuel'); this.message('FUEL +35%', 1.2); }
     }
@@ -463,7 +518,10 @@ export class DriveMode {
       const live = liveEvent();
       veh.grav = adminOn('lowGrav') || live === 'moon' ? 0.3 : 1;
       veh.P = this.baseP * adminNum('power') * (live === 'turbo' ? 2 : 1);
-      if (live === 'double') this.doubled = true;
+      veh.god = adminOn('god') || live === 'iron';
+      veh.infFuel = adminOn('infFuel') || live === 'fuel';
+      if (live === 'double') this.mult = Math.max(this.mult, 2);
+      if (live === 'triple') this.mult = Math.max(this.mult, 3);
       this.acc += Math.min(dt, 1);
       let steps = 0;
       const prevHealth = veh.health;
@@ -518,7 +576,7 @@ export class DriveMode {
     this.dust.update(dt);
     this.sparks.update(dt);
     this.skids.flush();
-    this.world.traffic.off = adminOn('noTraffic');
+    this.world.traffic.level = liveEvent() === 'rushhour' ? 3 : adminVal('traffic', 1);
     this.world.update(veh.p.x, veh.p.z, dt, this.discovered());
 
     // sync visuals
@@ -620,7 +678,8 @@ export class DriveMode {
     const fov = 62 + Math.min(16, veh.speed() * 0.2) + (veh.boosting ? 6 : 0);
     if (Math.abs(this.camera.fov - fov) > 0.1) { this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 4); this.camera.updateProjectionMatrix(); }
     this.sky.position.copy(this.camera.position);
-    this.sun.position.set(veh.p.x - 50, veh.p.y + 90, veh.p.z - 35);
+    const sd = this.sunDir || _sd.set(-0.45, 0.81, -0.32);
+    this.sun.position.set(veh.p.x + sd.x * 110, veh.p.y + Math.max(0.3, sd.y) * 110, veh.p.z + sd.z * 110);
     this.sun.target.position.copy(veh.p);
     // fog tint follows the biome
     if (!this._fogT || this._fogT < 0) {
@@ -631,13 +690,14 @@ export class DriveMode {
     }
     this._fogT -= dt;
     if (this.fogTarget) this.fogCol.lerp(this.fogTarget, Math.min(1, dt));
+    this.timeOfDay(dt, veh);
   }
 
   updateHud() {
     const veh = this.vehicle;
     const spec = this.spec;
     hudText('hud-dist', `${fmt(this.distance)} m`);
-    hudText('hud-earn', `+${fmt((earningsFor(this.distance) + this.bonus) * (this.doubled && !this.race ? 2 : 1))}${this.doubled && !this.race ? ' ×2' : ''}`);
+    hudText('hud-earn', `+${fmt((earningsFor(this.distance) + this.bonus) * (this.race ? 1 : this.mult))}${!this.race && this.mult > 1 ? ` ×${this.mult}` : ''}`);
     const kmh = veh.speed() * 3.6;
     hudText('hud-speed', fmt(kmh));
     hudText('hud-gear', String(veh.v.dot(veh.forward(_fw)) < -0.5 && this.input.brake ? 'R' : veh.gear));

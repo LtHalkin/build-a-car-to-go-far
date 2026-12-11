@@ -680,9 +680,11 @@ class Traffic {
     }
   }
   update(dt, px, pz) {
-    if (this.off) { if (this.cars.length) this.clear(); dynamicBoxes.length = 0; return; } // admin: empty roads
+    // traffic level: 0 empty roads (admin), 1 normal, 3 rush hour
+    const lv = this.level == null ? 1 : this.level;
+    if (lv <= 0) { if (this.cars.length) this.clear(); dynamicBoxes.length = 0; return; }
     this.spawnT -= dt;
-    if (this.spawnT <= 0 && this.cars.length < 9) { this.spawnT = 0.6; this.spawn(px, pz); }
+    if (this.spawnT <= 0 && this.cars.length < 9 * lv) { this.spawnT = 0.6 / lv; this.spawn(px, pz); }
     dynamicBoxes.length = 0;
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];

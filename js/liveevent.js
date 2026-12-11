@@ -2,7 +2,7 @@
 // street for a few minutes (or just for them when they're offline). Each event changes
 // solo drives; races are left alone so they stay fair. Also: admin announcements.
 import { net } from './net.js';
-import { runtime } from './state.js';
+import { runtime, adminOn } from './state.js';
 import { sfx } from './audio.js';
 
 export const LIVE = {
@@ -12,7 +12,15 @@ export const LIVE = {
   chaos: { icon: '🌪️', name: 'Chaos Road', note: 'A road event every few seconds' },
   moon: { icon: '🌙', name: 'Moon Night', note: 'Moon gravity on every drive' },
   turbo: { icon: '🔥', name: 'Turbo Party', note: 'Every engine makes double power' },
+  triple: { icon: '💎', name: 'Triple Bolts', note: 'Every drive pays triple' },
+  night: { icon: '🌌', name: 'Night Drive', note: 'Drive under the stars with headlights' },
+  rushhour: { icon: '🚗', name: 'Rush Hour', note: 'Packed roads, near misses pay ×3' },
+  iron: { icon: '🛡️', name: 'Iron Cars', note: 'No car takes damage' },
+  fuel: { icon: '⛽', name: 'Free Fuel', note: 'Tanks and boost never run dry' },
+  magnet: { icon: '🧲', name: 'Magnet Day', note: 'Everyone grabs bolts from 10 m away' },
 };
+// bolt magnet: the admin cheat or Magnet Day
+export const magnetOn = () => adminOn('magnet') || liveEvent() === 'magnet';
 
 const $ = (id) => document.getElementById(id);
 let cur = null; // { kind, end, by } with `end` in this computer's Date.now() time
@@ -30,8 +38,8 @@ function set(ev, announce) {
   const was = liveInfo();
   cur = ev && LIVE[ev.kind] ? { kind: ev.kind, end: Date.now() + Math.max(0, +ev.left || 0), by: String(ev.by || '') } : null;
   render();
-  if (announce && cur) { showAnnounce(`${LIVE[cur.kind].icon} ${LIVE[cur.kind].name.toUpperCase()}!`, `${LIVE[cur.kind].note} · started by ${cur.by}`); sfx('legendary'); }
-  else if (announce && was && !cur) showAnnounce('Event over', `${LIVE[was.kind].name} has ended`);
+  if (announce && cur) { showAnnounce(`${LIVE[cur.kind].icon} ${LIVE[cur.kind].name.toUpperCase()}!`, `${LIVE[cur.kind].note} · started by ${cur.by}`); sfx('fanfare'); }
+  else if (announce && was && !cur) { showAnnounce('Event over', `${LIVE[was.kind].name} has ended`); sfx('evend'); }
   for (const fn of listeners) fn(liveInfo());
 }
 
@@ -44,7 +52,7 @@ export function startLive(kind, secs) {
 
 net.on('aev', (ev) => set(ev, true));
 net.on('welcome', () => set(net.aev || null, !!net.aev));
-net.on('ann', (m) => { showAnnounce(m.text, `📢 ${m.from}`); sfx('discover'); });
+net.on('ann', (m) => { showAnnounce(m.text, `📢 ${m.from}`); sfx('announce'); });
 
 // ---- the banner at the top of the screen with a countdown
 function render() {
@@ -61,7 +69,7 @@ function render() {
 setInterval(() => {
   const was = cur;
   render();
-  if (was && Date.now() >= was.end) { cur = null; render(); showAnnounce('Event over', `${LIVE[was.kind].name} has ended`); for (const fn of listeners) fn(null); }
+  if (was && Date.now() >= was.end) { cur = null; render(); showAnnounce('Event over', `${LIVE[was.kind].name} has ended`); sfx('evend'); for (const fn of listeners) fn(null); }
 }, 1000);
 
 // ---- a big message across the screen for a few seconds

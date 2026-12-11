@@ -185,8 +185,8 @@ function handle(m) {
       net.aev = m.aev || null;
       lastBuild = JSON.stringify(state.build);
       setStatus('online');
-      net.admin = false;
-      if (state.admin) net.send({ t: 'admin', code: ADMIN_CODE });
+      net.admin = false; net.master = false;
+      if (state.admin) net.send({ t: 'admin', code: state.adminCode || ADMIN_CODE });
       net.emit('welcome', net.me);
       net.emit('race', net.race);
       break;
@@ -209,14 +209,17 @@ function handle(m) {
     case 'sys': net.emit('sys', m.text); break;
     case 'race': net.race = m.race; net.emit('race', m.race); break;
     case 'rp': net.emit('rp', m); break;
-    case 'adminok': net.admin = true; net.emit('adminok'); break;
+    case 'adminok': net.admin = true; net.master = m.level === 'master'; if (net.master) net.adminCode = m.code; net.emit('adminok', m); break;
+    case 'adminno': net.admin = false; net.master = false; net.emit('adminno', m); break;
+    case 'setcodeok': net.adminCode = m.code; net.emit('setcodeok', m); break;
+    case 'kickok': net.emit('kickok', m); break;
     case 'gift': net.emit('gift', m); break;
     case 'giftok': net.emit('giftok', m); break;
     case 'aev': net.emit('aev', m.ev); break;
     case 'ann': net.emit('ann', m); break;
     case 'rst': net.emit('rst', m); break;
     case 'rstok': net.emit('rstok', m); break;
-    case 'kicked': net.emit('sys', m.reason + '. This tab stopped saving online.'); passive = true; break;
+    case 'kicked': if (m.kick) net.emit('kicked', m.reason); else net.emit('sys', m.reason + '. This tab stopped saving online.'); passive = true; break;
   }
 }
 

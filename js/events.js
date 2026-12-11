@@ -3,10 +3,10 @@
 // balloons, rock arches, dust devils, lookout towers, lighthouses, ice spires).
 import * as THREE from 'three';
 import { ITEMS } from './data.js';
-import { addItem, adminNum, adminOn } from './state.js';
-import { liveEvent } from './liveevent.js';
-import { roadNear, heightAt, zoneAt, WATER, sceneryCyls, nodeInfo, CELL } from './terrain.js';
-import { boltGeometry, boltMaterial } from './props.js';
+import { addItem, adminNum } from './state.js';
+import { liveEvent, magnetOn } from './liveevent.js';
+import { roadNear, heightAt, zoneAt, WATER, sceneryCyls, nodeInfo, CELL, dirtyHeight } from './terrain.js';
+import { boltGeometry, boltMaterial, makeTrafficCar } from './props.js';
 import { sfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,7 +25,7 @@ export function roadAt(xGuess, z) {
   let yaw = Math.atan2(e.xs[k + 1] - e.xs[k], e.zs[k + 1] - e.zs[k]);
   if (Math.cos(yaw) < 0) yaw += Math.PI; // facing north, up the course
   const bridge = e.bridges.some(([a, b]) => q.k >= a && q.k <= b);
-  return { x: e.xs[q.k], y: e.ys[q.k], z: e.zs[q.k], yaw, hw: e.hw, bridge };
+  return { x: e.xs[q.k], y: e.ys[q.k], z: e.zs[q.k], yaw, hw: e.hw, bridge, edge: e, s: q.s, north: e.zs[k + 1] > e.zs[k] };
 }
 // a point on the road `ahead` metres north of z, `side` metres to the right of the centre line
 function spot(xGuess, z, side = 0) {
@@ -57,14 +57,19 @@ export const EVENTS = {
   sandstorm: { icon: '🌪️', name: 'SANDSTORM', note: 'Keep going through the dust!' },
   blizzard: { icon: '🌨️', name: 'BLIZZARD', note: 'Keep going through the snow!' },
   fog: { icon: '🌫️', name: 'THICK FOG', note: 'Keep going through the fog!' },
+  ramp: { icon: '🛫', name: 'MEGA RAMP', note: 'A giant ramp ahead: hit it fast!' },
+  meteors: { icon: '☄️', name: 'METEOR SHOWER', note: 'Watch the red circles!' },
+  ghost: { icon: '👻', name: 'GHOST RACE', note: 'Beat the ghost car to the flag' },
+  golden: { icon: '🌟', name: 'GOLDEN BOLT', note: 'One huge bolt ahead: grab it!' },
 };
+const ALL = ['rush', 'boost', 'drop', 'gate', 'ramp', 'ghost', 'golden', 'meteors'];
 const BY_ZONE = {
-  desert: ['rush', 'boost', 'drop', 'gate', 'sandstorm'],
-  mesa: ['rush', 'boost', 'drop', 'gate', 'rocks', 'rocks'],
-  grass: ['rush', 'boost', 'drop', 'gate'],
-  forest: ['rush', 'boost', 'drop', 'gate', 'logs'],
-  lakes: ['rush', 'boost', 'drop', 'gate', 'fog'],
-  snow: ['rush', 'boost', 'drop', 'gate', 'avalanche', 'blizzard'],
+  desert: [...ALL, 'sandstorm'],
+  mesa: [...ALL, 'rocks', 'rocks'],
+  grass: [...ALL],
+  forest: [...ALL, 'logs'],
+  lakes: [...ALL, 'fog'],
+  snow: [...ALL, 'avalanche', 'blizzard'],
 };
 
 export class RoadEvents {
@@ -123,15 +128,16 @@ export class RoadEvents {
     const list = live === 'rain' ? ['rush', 'drop'] : live === 'crates' ? ['drop'] : BY_ZONE[Z.type] || BY_ZONE.desert;
     let type = pick(list);
     if (type === this.lastType && list.length > 1) type = pick(list);
+    const forced = !!this.force;
     if (this.force) { type = this.force; this.force = null; }
-    const make = { rush: Rush, boost: Boost, drop: Drop, rocks: Rolling, avalanche: Rolling, logs: Rolling, gate: Gate, sandstorm: Storm, blizzard: Storm, fog: Storm }[type];
+    const make = { rush: Rush, boost: Boost, drop: Drop, rocks: Rolling, avalanche: Rolling, logs: Rolling, gate: Gate, sandstorm: Storm, blizzard: Storm, fog: Storm, ramp: Ramp, meteors: Meteors, ghost: Ghost, golden: Golden }[type];
     const ev = new make(this, type, Z);
     if (!ev.ok) { this.next = 3; return; } // nowhere to put it right now (bridge, no road): try again soon
     this.ev = ev;
     this.lastType = type;
     this.count++;
     this.show(type);
-    sfx('reveal');
+    sfx(forced ? 'zap' : 'reveal');
   }
   // seconds between events: admins can turn the rate up, and admin events crank it further
   gap() {
@@ -172,7 +178,7 @@ export class RoadEvents {
       if (dist < near && !s.paid) { s.armed = true; s.at = d.time; }
       else if (s.armed && dist > near + 3) {
         s.armed = false;
-        if (this.lastHit < s.at - 0.5 && d.time - s.at < 3) { s.paid = true; this.award(30, 'NEAR MISS'); sfx('pickup'); }
+        if (this.lastHit < s.at - 0.5 && d.time - s.at < 3) { s.paid = true; this.award(liveEvent() === 'rushhour' ? 90 : 30, 'NEAR MISS'); sfx('pickup'); }
       }
     }
   }
@@ -201,7 +207,7 @@ class Rush {
   }
   update(dt) {
     this.t += dt;
-    const veh = this.h.d.vehicle, r = adminOn('magnet') ? 10 : Math.max(1.8, veh.radius * 0.9);
+    const veh = this.h.d.vehicle, r = magnetOn() ? 10 : Math.max(1.8, veh.radius * 0.9);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), this.t * 3);
     this.items.forEach((it, i) => {
       if (!it.got && (it.x - veh.p.x) ** 2 + (it.y - veh.p.y) ** 2 + (it.z - veh.p.z) ** 2 < r * r) {
@@ -257,7 +263,7 @@ class Boost {
         p.hit = true; this.hits++;
         veh.forward(_f); veh.v.addScaledVector(_f, Math.max(0, Math.min(14, 60 - veh.speed())));
         this.h.d.shake = Math.max(this.h.d.shake || 0, 0.3);
-        this.h.award(20, 'BOOST'); sfx('jump');
+        this.h.award(20, 'BOOST'); sfx('whoosh');
         p.m.visible = false;
       }
     }
@@ -459,7 +465,7 @@ class Storm {
     const f = this.fog;
     f.near = THREE.MathUtils.lerp(this.near0, 8, k);
     f.far = THREE.MathUtils.lerp(this.far0, this.type === 'fog' ? 90 : 120, k);
-    f.color.lerp(this.col, k * 0.08);
+    this.h.d.fogCol.lerp(this.col, k * 0.08);
     const veh = this.h.d.vehicle, p = this.pts.geometry.attributes.position.array;
     const wind = this.type === 'sandstorm' ? 18 : 6;
     for (let i = 0; i < this.n; i++) {
@@ -478,6 +484,207 @@ class Storm {
     this.fog.near = this.near0; this.fog.far = this.far0;
     this.h.g.remove(this.pts); this.pts.geometry.dispose(); this.pts.material.dispose();
   }
+}
+
+// ---- 🛫 a huge ramp across the road
+class Ramp {
+  constructor(host) {
+    this.h = host; const veh = host.d.vehicle;
+    const s = spot(veh.p.x, veh.p.z + 170, 0);
+    this.ok = !!s && !s.bridge && s.north && s.edge.L > 90;
+    if (!this.ok) return;
+    const e = s.edge, s0 = Math.max(10, Math.min(e.L - 50, s.s));
+    if (e.ramps.some((r) => Math.abs(r.s0 - s0) < 70)) { this.ok = false; return; }
+    this.e = e; this.r = { s0, len: 34, H: 5.5 };
+    e.ramps.push(this.r);
+    this.zone = [s.x, s.z];
+    dirtyHeight(s.x - 60, s.z - 60, s.x + 60, s.z + 60);
+    this.mesh = host.d.world.buildRamp(e, this.r);
+    host.g.add(this.mesh);
+    this.topZ = s.z + 30; this.t = 0; this.fly = false; this.airT = 0;
+  }
+  update(dt) {
+    this.t += dt;
+    const veh = this.h.d.vehicle;
+    if (!this.fly && !veh.grounded && Math.abs(veh.p.z - this.topZ) < 14 && Math.abs(veh.p.x - this.zone[0]) < 25) { this.fly = true; sfx('whoosh'); }
+    if (this.fly) {
+      this.airT += dt;
+      this.h.status(`Air ${this.airT.toFixed(1)} s!`);
+      if (veh.grounded && this.airT > 0.15) {
+        this.done = true;
+        const n = 120 + this.airT * 80;
+        this.h.award(n, 'MEGA RAMP'); sfx('legendary');
+        this.h.status(`Flew ${this.airT.toFixed(1)} s! +${fmt(n)}`);
+      }
+      return;
+    }
+    const dist = this.topZ - 30 - veh.p.z;
+    this.h.status(dist > 0 ? `${Math.ceil(dist)} m ahead · go fast!` : 'Missed it!');
+    if (dist < -50 || this.t > 40) this.done = true;
+  }
+  dispose() {
+    if (!this.mesh) return;
+    const i = this.e.ramps.indexOf(this.r);
+    if (i >= 0) this.e.ramps.splice(i, 1);
+    dirtyHeight(this.zone[0] - 60, this.zone[1] - 60, this.zone[0] + 60, this.zone[1] + 60);
+    this.h.g.remove(this.mesh);
+    this.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  }
+}
+
+// ---- ☄️ meteors crash onto the road ahead: red circles show where
+class Meteors {
+  constructor(host) {
+    this.h = host; this.ok = true;
+    this.list = []; this.t = 0; this.spawnT = 0.4; this.hits = 0;
+    this.geo = new THREE.DodecahedronGeometry(1.2, 0);
+    this.tailGeo = new THREE.ConeGeometry(1.1, 9, 10, 1, true).translate(0, 4.5, 0);
+    this.ringGeo = new THREE.RingGeometry(2.6, 3.4, 28).rotateX(-Math.PI / 2);
+    this.rockM = new THREE.MeshBasicMaterial({ color: 0xffb04a });
+    this.tailM = new THREE.MeshBasicMaterial({ color: 0xff5a1a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.ringM = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    this.col = new THREE.Color(0xffa040);
+  }
+  update(dt) {
+    this.t += dt;
+    const d = this.h.d, veh = d.vehicle;
+    this.spawnT -= dt;
+    if (this.t < 14 && this.spawnT <= 0) {
+      this.spawnT = rnd(0.6, 1.1);
+      const ahead = Math.max(25, veh.speed() * 2.3) + rnd(-10, 30);
+      const s = spot(veh.p.x, veh.p.z + ahead, 0);
+      if (s) {
+        const side = rnd(-s.hw, s.hw), x = s.x + s.rx * side, z = s.z + s.rz * side, y = Math.max(s.y, heightAt(x, z));
+        const m = new THREE.Group();
+        m.add(new THREE.Mesh(this.geo, this.rockM), new THREE.Mesh(this.tailGeo, this.tailM));
+        m.position.set(x + rnd(-12, 12), y + 75, z + rnd(-6, 6));
+        const ring = new THREE.Mesh(this.ringGeo, this.ringM); ring.position.set(x, y + 0.15, z);
+        this.h.g.add(m, ring);
+        this.list.push({ m, ring, x, y, z, t: 0, fall: 2.3, sx: m.position.x, sz: m.position.z, hit: false });
+      }
+    }
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const o = this.list[i];
+      o.t += dt;
+      const u = Math.min(1, o.t / o.fall);
+      o.m.position.set(o.sx + (o.x - o.sx) * u, o.y + 75 * (1 - u * u) + 0.8, o.sz + (o.z - o.sz) * u);
+      o.ring.scale.setScalar(1.2 - u * 0.4);
+      o.m.rotation.x += dt * 4;
+      if (u >= 1 && !o.hit) {
+        o.hit = true; o.m.visible = false;
+        const dd = Math.hypot(veh.p.x - o.x, veh.p.z - o.z);
+        for (let k = 0; k < 24; k++) d.sparks.emit(o.x, o.y + 0.5, o.z, rnd(-9, 9), rnd(4, 12), rnd(-9, 9), this.col);
+        if (dd < 90) sfx('boom');
+        if (dd < 22) d.shake = Math.max(d.shake || 0, 0.7 * (1 - dd / 22));
+        if (dd < 4.5 && Math.abs(veh.p.y - o.y) < 5) {
+          this.hits++;
+          veh.v.y += 7; veh.v.x += (veh.p.x - o.x) * 2; veh.v.z += (veh.p.z - o.z) * 2;
+          veh.damage(30, 'rock');
+        }
+      }
+      if (o.hit) o.ring.scale.setScalar(1 + (o.t - o.fall) * 3);
+      if (o.t > o.fall + 0.5) { this.h.g.remove(o.m, o.ring); this.list.splice(i, 1); }
+    }
+    this.h.status(this.hits ? `Hit by ${this.hits}!` : `${Math.max(0, Math.ceil(14 - this.t))} s · dodge them!`);
+    if (this.t > 14 && !this.list.length) {
+      this.done = true;
+      if (!this.hits) { this.h.award(150, 'METEOR DODGE'); sfx('legendary'); this.h.status('Not a scratch! +150'); }
+    }
+  }
+  dispose() {
+    for (const o of this.list) this.h.g.remove(o.m, o.ring);
+    this.geo.dispose(); this.tailGeo.dispose(); this.ringGeo.dispose();
+    this.rockM.dispose(); this.tailM.dispose(); this.ringM.dispose();
+  }
+}
+
+// ---- 👻 race a ghost car to a flag 600 m up the road
+class Ghost {
+  constructor(host, type, Z) {
+    this.h = host; const d = host.d, veh = d.vehicle;
+    const s = spot(veh.p.x, veh.p.z + 600, 0);
+    this.ok = !!s;
+    if (!s) return;
+    this.zone = Z.index; this.finZ = s.z; this.t = 0;
+    this.mat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.45, depthWrite: false });
+    const car = makeTrafficCar(7);
+    car.traverse((o) => { if (o.isMesh) { o.material = this.mat; o.castShadow = false; } });
+    host.g.add(car); this.car = car;
+    // fair for your car: a bit slower than the best speed you've managed this run
+    this.v = Math.min(45, Math.max(14, d.maxSpeed * 0.82));
+    this.gz = veh.p.z + 6; this.gx = veh.p.x;
+    // the flag
+    const g = new THREE.Group();
+    const post = LM(0x8a5cf6, { emissive: 0x8a5cf6, emissiveIntensity: 0.4 });
+    for (const x of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), post); p.position.set(x * (s.hw + 1.5), 3.5, 0); g.add(p); }
+    const tex = canvasTex(512, 96, (c, w, h) => { c.fillStyle = '#2a1f45'; c.fillRect(0, 0, w, h); c.fillStyle = '#9fe8ff'; c.font = 'bold 54px Rubik, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('👻 GHOST FLAG', w / 2, h / 2 + 2); });
+    const ban = new THREE.Mesh(new THREE.PlaneGeometry(s.hw * 2 + 3.6, (s.hw * 2 + 3.6) * 96 / 512), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+    ban.position.y = 7; ban.rotation.y = Math.PI; g.add(ban);
+    g.position.set(s.x, s.y, s.z); g.rotation.y = s.yaw;
+    host.g.add(g); this.flag = g; this.tex = tex;
+  }
+  update(dt) {
+    this.t += dt;
+    const veh = this.h.d.vehicle;
+    this.gz += this.v * dt;
+    const q = roadNear(this.gx, this.gz, 60);
+    if (q.edge) {
+      let tx = q.tx, tz = q.tz; if (tz < 0) { tx = -tx; tz = -tz; }
+      const lane = -(q.hw * 0.45); // left lane
+      this.gx = q.edge.xs[q.k] + (q.edge.xs[q.k + 1] - q.edge.xs[q.k]) * q.f;
+      this.car.position.set(this.gx + tz * lane, q.y, this.gz - tx * lane);
+      this.car.rotation.y = Math.atan2(tx, tz);
+    }
+    const gap = veh.p.z - this.gz;
+    if (veh.p.z >= this.finZ) {
+      this.done = true;
+      const n = 250 + this.zone * 30;
+      this.h.award(n, 'BEAT THE GHOST'); sfx('legendary'); this.h.status(`You won by ${Math.round(gap)} m!`);
+      return;
+    }
+    if (this.gz >= this.finZ) { this.done = true; this.h.status('The ghost got there first'); sfx('error'); return; }
+    this.h.status(`${gap >= 0 ? 'Ahead' : 'Behind'} by ${Math.abs(Math.round(gap))} m · flag in ${Math.ceil(this.finZ - veh.p.z)} m`);
+    if (this.t > 90) this.done = true;
+  }
+  dispose() {
+    if (!this.car) return;
+    this.h.g.remove(this.car, this.flag);
+    this.flag.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== this.mat) o.material.dispose(); });
+    this.mat.dispose(); this.tex.dispose();
+  }
+}
+
+// ---- 🌟 one big golden bolt, off to one side
+class Golden {
+  constructor(host, type, Z) {
+    this.h = host; const veh = host.d.vehicle;
+    const side = (Math.random() < 0.5 ? -1 : 1);
+    const s = spot(veh.p.x, veh.p.z + 160, 0);
+    this.ok = !!s;
+    if (!s) return;
+    const off = side * (s.hw - 1.5);
+    this.p = new THREE.Vector3(s.x + s.rx * off, s.y + 2.2, s.z + s.rz * off);
+    this.m = new THREE.Mesh(boltGeometry(), boltMaterial());
+    this.m.scale.setScalar(4.5);
+    this.m.position.copy(this.p);
+    host.g.add(this.m);
+    this.value = 500 + Z.index * 60; this.t = 0;
+  }
+  update(dt) {
+    this.t += dt;
+    const veh = this.h.d.vehicle;
+    this.m.rotation.y += dt * 2.5;
+    this.m.position.y = this.p.y + Math.sin(this.t * 2) * 0.4;
+    const r = magnetOn() ? 10 : Math.max(3.2, veh.radius);
+    if (veh.p.distanceTo(this.m.position) < r) {
+      this.done = true; this.h.award(this.value, 'GOLDEN BOLT'); sfx('legendary'); this.h.status(`Got it! +${fmt(this.value)}`);
+      return;
+    }
+    const dist = this.p.z - veh.p.z;
+    this.h.status(dist > 0 ? `${Math.ceil(dist)} m ahead · worth ${fmt(this.value)}` : 'Missed it!');
+    if (dist < -25 || this.t > 40) this.done = true;
+  }
+  dispose() { if (this.m) this.h.g.remove(this.m); }
 }
 
 // ---------------------------------------------------------------- scenery

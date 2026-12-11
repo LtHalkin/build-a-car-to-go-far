@@ -8,11 +8,13 @@ const RACE_LEN = 800; // metres
 const LOBBY_MS = 20_000;
 const GO_DELAY = 8_000; // time for everyone to load the road before the lights go green
 const RACE_MAX_MS = 240_000;
-const ADMIN_CODE = 'alan';
+const ADMIN_CODE = 'alan'; // the default; the master can change it (stored in Accounts)
+const MASTER_CODE = 'alan1'; // only ever checked here on the server
+const KICK_MS = 10 * 60_000;
 // Bump when the room code changes: a room with people in it keeps running the old code until it
 // empties, so new connections go to fresh rooms that run the new code.
-const ROOM_VERSION = 4;
-const LIVE_KINDS = new Set(['double', 'rain', 'crates', 'chaos', 'moon', 'turbo']);
+const ROOM_VERSION = 5;
+const LIVE_KINDS = new Set(['double', 'rain', 'crates', 'chaos', 'moon', 'turbo', 'triple', 'night', 'rushhour', 'iron', 'fuel', 'magnet']);
 const PBKDF2_ITER = 100_000;
 const SESSION_DAYS = 120;
 
@@ -86,6 +88,7 @@ async function handle(req, env) {
         const room = /^hub-\d{1,2}$/.test(url.searchParams.get('room') || '') ? url.searchParams.get('room') : 'hub-1';
         const h = new Headers(req.headers);
         h.set('X-Buildcar-User', who ? who.name : '');
+        h.set('X-Buildcar-IP', ip);
         return env.ROOM.get(env.ROOM.idFromName(`${room}@${ROOM_VERSION}`)).fetch(new Request(req.url, { headers: h }));
       }
     } catch (e) {
@@ -103,6 +106,7 @@ export class Accounts extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS users (key TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, save TEXT, saved_at INTEGER, created INTEGER)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, key TEXT NOT NULL, expires INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)`);
     this.fails = new Map(); // name or ip -> [timestamps]
     this.signups = new Map(); // ip -> [timestamps]
   }
@@ -112,6 +116,9 @@ export class Accounts extends DurableObject {
     map.set(k, list);
     return list;
   }
+  // the code that unlocks admin; the master code can change it
+  adminCode() { const r = this.sql.exec("SELECT v FROM kv WHERE k = 'admin_code'").toArray()[0]; return r ? r.v : ADMIN_CODE; }
+  setAdminCode(code) { this.sql.exec("INSERT INTO kv (k, v) VALUES ('admin_code', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", code); return code; }
   user(name) { return this.sql.exec('SELECT * FROM users WHERE key = ?', name.toLowerCase()).toArray()[0] || null; }
   async session(key) {
     const token = rand(32);
@@ -210,6 +217,23 @@ export class Room extends DurableObject {
     this.nextId = 1;
     this.race = null;
     this.lastRace = null;
+    this.bans = new Map(); // ip -> until (kicked players stay off this street for a while)
+    this.code = null; this.codeAt = 0; // cached admin code
+  }
+  async adminCode(fresh) {
+    if (fresh || !this.code || Date.now() - this.codeAt > 30_000) {
+      this.code = await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')).adminCode();
+      this.codeAt = Date.now();
+    }
+    return this.code;
+  }
+  async checkAdmin(p, raw) {
+    const code = String(raw || '').trim().toLowerCase().slice(0, 40);
+    if (code === MASTER_CODE) { p.admin = p.master = true; this.send(p, { t: 'adminok', level: 'master', code: await this.adminCode(true) }); return; }
+    p.master = false;
+    if (code && code === (await this.adminCode())) { p.admin = true; this.send(p, { t: 'adminok', level: 'admin' }); return; }
+    p.admin = false;
+    this.send(p, { t: 'adminno' });
   }
 
   async fetch(req) {
@@ -217,12 +241,19 @@ export class Room extends DurableObject {
     const [client, ws] = Object.values(pair);
     ws.accept();
     const user = req.headers.get('X-Buildcar-User') || '';
+    const ip = req.headers.get('X-Buildcar-IP') || '';
+    const ban = ip && this.bans.get(ip);
+    if (ban && ban > Date.now()) {
+      ws.send(JSON.stringify({ t: 'kicked', kick: true, reason: `You were kicked from this street. Try again in ${Math.ceil((ban - Date.now()) / 60_000)} min, or pick another street` }));
+      ws.close(4001, 'kicked');
+      return new Response(null, { status: 101, webSocket: client });
+    }
     if (this.players.size >= ROOM_MAX) {
       ws.send(JSON.stringify({ t: 'full' }));
       ws.close(4000, 'full');
       return new Response(null, { status: 101, webSocket: client });
     }
-    const p = { id: this.nextId++, ws, name: user, account: !!user, slot: -1, build: [], s: null, mode: 'garage', ready: false, chat: [], msgs: [] };
+    const p = { id: this.nextId++, ws, ip, name: user, account: !!user, slot: -1, build: [], s: null, mode: 'garage', ready: false, chat: [], msgs: [] };
     ws.addEventListener('message', (e) => { try { this.onMessage(p, e.data); } catch {} });
     const bye = () => this.drop(p);
     ws.addEventListener('close', bye);
@@ -299,9 +330,46 @@ export class Room extends DurableObject {
         this.all({ t: 'chat', id: p.id, name: p.name, text, at: now });
         break;
       }
-      case 'admin': // the same code that unlocks the in-game admin panel
-        if (String(m.code || '').toLowerCase() === ADMIN_CODE) { p.admin = true; this.send(p, { t: 'adminok' }); }
+      case 'admin': // the code that unlocks the admin panel (or the master code)
+        p.tries = (p.tries || []).filter((t) => now - t < 60_000);
+        if (p.tries.length >= 8) { this.send(p, { t: 'adminno', slow: true }); return; }
+        p.tries.push(now);
+        this.checkAdmin(p, m.code).catch(() => this.send(p, { t: 'sys', text: 'Couldn’t check that code right now.' }));
         break;
+      case 'setcode': { // master: change the admin code for everyone
+        if (!p.master) { this.send(p, { t: 'sys', text: 'Only the master code can change the admin code.' }); return; }
+        const code = String(m.code || '').trim().toLowerCase();
+        if (!/^[a-z0-9]{3,20}$/.test(code) || code === MASTER_CODE) { this.send(p, { t: 'sys', text: 'Admin codes are 3-20 letters or numbers.' }); return; }
+        this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('accounts')).setAdminCode(code).then(() => {
+          this.code = code; this.codeAt = Date.now();
+          // admins on this street with the old code lose admin straight away (other streets on their next check)
+          for (const q of this.players.values()) if (q.admin && !q.master) { q.admin = false; this.send(q, { t: 'adminno', changed: true }); }
+          this.send(p, { t: 'setcodeok', code });
+        }).catch(() => this.send(p, { t: 'sys', text: 'Couldn’t save the new code. Try again.' }));
+        break;
+      }
+      case 'kick': { // master: remove a player from the street for 10 minutes
+        if (!p.master) { this.send(p, { t: 'sys', text: 'Only the master code can kick players.' }); return; }
+        const q = this.players.get(+m.to);
+        if (!q || q === p) return;
+        if (q.master) { this.send(p, { t: 'sys', text: 'You can’t kick another master.' }); return; }
+        if (q.ip) this.bans.set(q.ip, now + KICK_MS);
+        this.send(q, { t: 'kicked', kick: true, reason: `You were kicked from this street by ${p.name}` });
+        this.drop(q);
+        try { q.ws.close(4001, 'kicked'); } catch {}
+        this.all({ t: 'sys', text: `${q.name} was kicked by ${p.name}.` });
+        this.send(p, { t: 'kickok', name: q.name });
+        break;
+      }
+      case 'unadmin': { // master: take admin away from someone
+        if (!p.master) return;
+        const q = this.players.get(+m.to);
+        if (!q || q.master || !q.admin) { this.send(p, { t: 'sys', text: 'That player isn’t an admin.' }); return; }
+        q.admin = false;
+        this.send(q, { t: 'adminno', removed: true, by: p.name });
+        this.send(p, { t: 'sys', text: `${q.name} is no longer an admin.` });
+        break;
+      }
       case 'gift': { // admins hand out bolts and parts to one player or everyone
         if (!p.admin) { this.send(p, { t: 'sys', text: 'Only admins can send gifts.' }); return; }
         p.gifts = (p.gifts || []).filter((t) => now - t < 10_000);
