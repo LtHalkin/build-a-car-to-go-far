@@ -272,13 +272,20 @@ export class DriveMode {
     for (const c of spec.cells) minY = Math.min(minY, c.y - c.rad);
     for (const w of spec.wheels) minY = Math.min(minY, w.y - w.hang - w.r);
     const pose = startPose();
-    const start = new THREE.Vector3(pose.x, heightAt(pose.x, pose.z) - minY + 0.15, pose.z);
+    // online race: a starting grid, two abreast, so racers don't spawn inside each other
+    let sx = pose.x, sz = pose.z;
+    if (opts.race) {
+      const gi = Math.max(0, opts.race.racers.findIndex((r) => r.id === opts.meId));
+      const fx = Math.sin(pose.yaw), fz = Math.cos(pose.yaw), side = gi % 2 ? 1 : -1, row = Math.floor(gi / 2);
+      sx += fz * side * 3.2 - fx * row * 9; sz += -fx * side * 3.2 - fz * row * 9;
+    }
+    const start = new THREE.Vector3(sx, heightAt(sx, sz) - minY + 0.15, sz);
     this.vehicle = new Vehicle(spec, start, pose.yaw);
     this.vehicle.infFuel = adminOn('infFuel');
     this.vehicle.god = adminOn('god');
     this.vehicle.P *= adminNum('power');
     this.world.reset();
-    this.world.update(pose.x, pose.z, 0, this.discovered());
+    this.world.update(sx, sz, 0, this.discovered());
     this.distance = 0;
     this.startZ = pose.z;
     this.zoneIdx = 0;

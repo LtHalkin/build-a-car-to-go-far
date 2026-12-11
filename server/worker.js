@@ -234,7 +234,7 @@ export class Room extends DurableObject {
   raceView() {
     const r = this.race || this.lastRace;
     if (!r) return null;
-    return { id: r.id, state: r.state, startAt: r.startAt, goAt: r.goAt || 0, length: r.length, host: r.host,
+    return { id: r.id, state: r.state, startAt: r.startAt, goAt: r.goAt || 0, length: r.length, host: r.host, hostId: r.hostId,
       racers: [...r.racers.values()].map((x) => ({ id: x.id, name: x.name, build: x.build, done: x.done, time: x.time, dist: x.dist, dnf: x.dnf })),
       results: r.results || null };
   }
@@ -301,6 +301,11 @@ export class Room extends DurableObject {
         break;
       }
       case 'rd': this.raceDone(p, m); break;
+      case 'rs': { // the host doesn't want to wait out the lobby
+        const r = this.race;
+        if (r && r.state === 'lobby' && r.hostId === p.id) this.startRun();
+        break;
+      }
     }
   }
 
@@ -316,7 +321,7 @@ export class Room extends DurableObject {
     const now = Date.now();
     if (this.race && this.race.state === 'run') { this.send(p, { t: 'sys', text: 'A race is running. Join the next one!' }); return; }
     if (!this.race) {
-      this.race = { id: now.toString(36), state: 'lobby', startAt: now + LOBBY_MS, length: RACE_LEN, host: p.name, racers: new Map() };
+      this.race = { id: now.toString(36), state: 'lobby', startAt: now + LOBBY_MS, length: RACE_LEN, host: p.name, hostId: p.id, racers: new Map() };
       this.ctx.storage.setAlarm(this.race.startAt);
       this.all({ t: 'sys', text: `${p.name} opened a race! Join at the race flag within 20 s.` });
     }
@@ -330,6 +335,7 @@ export class Room extends DurableObject {
     if (r.state === 'lobby') {
       r.racers.delete(p.id);
       if (!r.racers.size) { this.race = null; this.ctx.storage.deleteAlarm(); this.all({ t: 'race', race: this.lastRace ? this.raceView() : null }); return; }
+      if (r.hostId === p.id) { const h = r.racers.values().next().value; r.hostId = h.id; r.host = h.name; }
     } else if (r.state === 'run') {
       const x = r.racers.get(p.id);
       if (!x.done) { x.done = true; x.dnf = true; }
@@ -366,21 +372,31 @@ export class Room extends DurableObject {
     this.race = null;
     this.ctx.storage.deleteAlarm();
   }
+  startRun() {
+    const r = this.race;
+    if (!r || r.state !== 'lobby') return;
+    // drop racers who left in the meantime
+    for (const id of [...r.racers.keys()]) if (!this.players.has(id)) r.racers.delete(id);
+    if (!r.racers.size) { this.race = null; this.ctx.storage.deleteAlarm(); this.all({ t: 'race', race: this.lastRace ? this.raceView() : null }); return; }
+    const now = Date.now();
+    r.state = 'run';
+    r.startAt = Math.min(r.startAt, now);
+    r.goAt = now + GO_DELAY;
+    this.ctx.storage.setAlarm(r.goAt + RACE_MAX_MS);
+    this.all({ t: 'race', race: this.raceView() });
+  }
   async alarm() {
     const r = this.race;
     if (!r) return;
     const now = Date.now();
     if (r.state === 'lobby' && now >= r.startAt - 50) {
-      // drop racers who left in the meantime
-      for (const id of [...r.racers.keys()]) if (!this.players.has(id)) r.racers.delete(id);
-      if (!r.racers.size) { this.race = null; return; }
-      r.state = 'run';
-      r.goAt = now + GO_DELAY;
-      this.ctx.storage.setAlarm(r.goAt + RACE_MAX_MS);
-      this.all({ t: 'race', race: this.raceView() });
+      this.startRun();
     } else if (r.state === 'run' && now >= r.goAt + RACE_MAX_MS - 50) {
       this.raceFinish();
       this.all({ t: 'race', race: this.raceView() });
+    } else {
+      // woke up early: go back to sleep until it's really time (otherwise the race would hang)
+      this.ctx.storage.setAlarm(r.state === 'lobby' ? r.startAt : r.goAt + RACE_MAX_MS);
     }
   }
 }

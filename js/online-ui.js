@@ -108,6 +108,7 @@ export function inspectCar(p) {
 
 // ---------------------------------------------------------------- races
 const inRace = (r) => !!(r && net.me && r.racers.some((x) => x.id === net.me.id));
+const isHost = (r) => !!(r && net.me && r.hostId === net.me.id && r.state === 'lobby');
 const localTime = (serverMs) => serverMs - net.timeOffset;
 const placeStr = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 const fmtTime = (ms) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}`;
@@ -123,7 +124,8 @@ export function openRace() {
     const left = Math.max(0, Math.ceil((localTime(r.startAt) - Date.now()) / 1000));
     body = `<p>Race to <b>${fmt(r.length)} m</b> down the road. Starts in <b id="race-left">${left}</b> s.</p>
       <div class="rtable">${r.racers.map((x) => `<div class="rrow ${net.me && x.id === net.me.id ? 'me' : ''}"><b>🏁</b><span>${esc(x.name)}</span></div>`).join('')}</div>
-      <div class="btns">${inRace(r) ? '<button class="btn" id="race-leave">Leave race</button>' : '<button class="btn primary" id="race-join">Join race</button>'}</div>`;
+      <div class="btns">${inRace(r) ? `<button class="btn" id="race-leave">Leave race</button>${isHost(r) ? '<button class="btn primary" id="race-go">Start now</button>' : ''}` : '<button class="btn primary" id="race-join">Join race</button>'}</div>
+      ${isHost(r) ? '<p class="note">You opened this race: start it as soon as everyone’s in.</p>' : ''}`;
   } else if (r && r.state === 'run') body = `<p>A race is on with ${r.racers.length} racer${r.racers.length > 1 ? 's' : ''}. Wait for it to finish, then start the next one.</p>`;
   else body = `<p>Race other players to <b>800 m</b> down the road with your own car. First across the line wins the most bolts; if nobody makes it, the furthest wins.</p>
       ${r && r.state === 'done' ? `<h4>Last race</h4>${resultsTable(r)}` : ''}
@@ -136,6 +138,8 @@ export function openRace() {
     net.send({ t: 'rj' }); sfx('click');
   });
   if (l) l.addEventListener('click', () => { net.send({ t: 'rl' }); sfx('click'); });
+  const g = $('race-go');
+  if (g) g.addEventListener('click', () => { net.send({ t: 'rs' }); sfx('click'); });
 }
 function raceModalOpen() { return !!document.querySelector('.race-modal'); }
 
@@ -146,7 +150,8 @@ function renderBanner() {
   el.hidden = !show;
   if (!show) return;
   if (!el.firstChild) { // built once; only the text changes, so the button stays clickable
-    el.innerHTML = '🏁 <b class="rb-title"></b> <span class="rb-info"></span><button class="btn" data-race=""></button>';
+    el.innerHTML = '🏁 <b class="rb-title"></b> <span class="rb-info"></span><button class="btn" data-race=""></button><button class="btn primary" data-go hidden>Start now</button>';
+    el.querySelector('[data-go]').addEventListener('click', () => { net.send({ t: 'rs' }); sfx('click'); });
     el.querySelector('[data-race]').addEventListener('click', (e) => {
       if (e.currentTarget.dataset.race === 'join') {
         const spec = computeSpec(state.build);
@@ -164,6 +169,7 @@ function renderBanner() {
   btn.dataset.race = mine ? 'leave' : 'join';
   btn.textContent = mine ? 'Leave' : 'Join';
   btn.classList.toggle('primary', !mine);
+  el.querySelector('[data-go]').hidden = !isHost(r);
 }
 
 function onRace(r) {

@@ -550,3 +550,4 @@ body.driving .op-btn.race, body.driving #op-players { display: none; }
 }
 .race-banner .rb-info { display: inline-block; min-width: 9.5em; font-variant-numeric: tabular-nums; }
 .race-banner .rb-title { display: inline-block; min-width: 10.5em; }
+.race-banner .btn[hidden] { display: none; }

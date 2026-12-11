@@ -260,8 +260,7 @@ export function shadowProxy(root, layer) {
     const m = o.material;
     if (m.transparent || m.alphaTest > 0 || m.alphaMap || o.customDepthMaterial) return;
     let g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
-    if (o.geometry.index) g.setIndex(o.geometry.index.clone());
-    g = g.toNonIndexed();
+    if (o.geometry.index) { g.setIndex(o.geometry.index.clone()); g = g.toNonIndexed(); }
     _m.multiplyMatrices(inv, o.matrixWorld);
     g.applyMatrix4(_m);
     if (!sides.has(m.side)) sides.set(m.side, []);

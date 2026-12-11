@@ -117,7 +117,7 @@ function boot() {
     runtime.racing = true;
     spec = sp; lastSpec = sp;
     setMode('drive');
-    drive.start(sp, { race: r });
+    drive.start(sp, { race: r, meId: net.me && net.me.id });
   }
 
   function startDrive() {

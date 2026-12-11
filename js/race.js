@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { net } from './net.js';
 import { carGroup, labelSprite } from './street.js';
 import { sfx } from './audio.js';
+import { roadNear, heightAt } from './terrain.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -30,6 +31,8 @@ export class RaceSession {
     this.finished = false;
     this.done = false;
     $('race-hud').hidden = false;
+    this.arch = finishArch(drive.vehicle.p.x, drive.startZ + this.len);
+    drive.scene.add(this.arch);
     this.renderHud();
   }
 
@@ -126,7 +129,43 @@ export class RaceSession {
       gh.tag.material.map.dispose(); gh.tag.material.dispose();
     }
     this.ghosts.clear();
+    if (this.arch) {
+      this.drive.scene.remove(this.arch);
+      this.arch.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material.map) o.material.map.dispose(); } });
+      this.arch = null;
+    }
     for (const f of this.offs) f();
     $('race-hud').hidden = true;
   }
+}
+
+// a chequered FINISH arch across the road where the race ends (finish = this far north of the start)
+function finishArch(x0, z) {
+  let q = roadNear(x0, z, 200);
+  for (let i = 0; i < 3 && q.edge; i++) q = roadNear(q.edge.xs[q.k], z, 60);
+  const g = new THREE.Group();
+  if (!q.edge) return g;
+  const e = q.edge, k = q.k, k2 = Math.min(e.n - 1, k + 1), k1 = Math.max(0, k2 - 1);
+  const x = e.xs[k], zz = e.zs[k], y = e.ys ? e.ys[k] : heightAt(x, zz), yaw = Math.atan2(e.xs[k2] - e.xs[k1], e.zs[k2] - e.zs[k1]);
+  const w = e.hw * 2 + 4;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+  const t = c.getContext('2d');
+  for (let i = 0; i < 32; i++) for (let j = 0; j < 6; j++) { t.fillStyle = (i + j) % 2 ? '#111' : '#fff'; t.fillRect(i * 16, j * 16, 16, 16); }
+  t.fillStyle = '#1b1f2a'; t.fillRect(150, 14, 212, 68);
+  t.fillStyle = '#ffc23a'; t.font = 'bold 54px Rubik, sans-serif'; t.textAlign = 'center'; t.textBaseline = 'middle'; t.fillText('FINISH', 256, 50);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const red = new THREE.MeshLambertMaterial({ color: 0xd8352a });
+  for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 7.5, 12), red); p.position.set(s * w / 2, 3.75, 0); p.castShadow = true; g.add(p); }
+  const ban = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 96 / 512 * 1.4), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+  ban.position.y = 7.2; g.add(ban);
+  // chequered line on the road
+  const lc = document.createElement('canvas'); lc.width = 256; lc.height = 16;
+  const lt = lc.getContext('2d');
+  for (let i = 0; i < 32; i++) for (let j = 0; j < 2; j++) { lt.fillStyle = (i + j) % 2 ? '#111' : '#fff'; lt.fillRect(i * 8, j * 8, 8, 8); }
+  const ltex = new THREE.CanvasTexture(lc); ltex.colorSpace = THREE.SRGBColorSpace;
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(e.hw * 2, 1.2), new THREE.MeshLambertMaterial({ map: ltex, polygonOffset: true, polygonOffsetFactor: -4 }));
+  line.rotation.x = -Math.PI / 2; line.position.y = 0.06; g.add(line);
+  g.position.set(x, y, zz);
+  g.rotation.y = yaw;
+  return g;
 }
