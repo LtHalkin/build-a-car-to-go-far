@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { ITEMS } from './data.js';
 import { GRID, state, computeSpec } from './state.js';
-import { makePart, mat, bake } from './models.js';
+import { makePart, mat, bake, matteify } from './models.js';
 import { makeAvatar } from './avatar.js';
 import { LIFT } from './garage.js';
 import { net } from './net.js';
@@ -69,7 +69,7 @@ export function carGroup(build, { centred = false } = {}) {
     if (fl) fl.visible = false;
     g.add(m);
   }
-  bake(g, [], { vcol: true });
+  bake(g, [], { pbr: true });
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (!o.geometry.userData.shared) o.geometry.userData.merged = true; } });
   return g;
 }
@@ -98,6 +98,7 @@ function getPlotTemplate() {
   // gate posts
   for (const x of [-6, 6]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 7, 14), mat(0xd8352a, { rough: 0.5 })); c.position.set(x, 3.5, 24); c.castShadow = true; g.add(c); }
   bake(g, [], { vcol: true });
+  matteify(g, 0.55);
   g.traverse((o) => { if (o.isMesh) o.geometry.userData.shared = true; });
   plotTemplate = g;
   return g;
@@ -192,6 +193,7 @@ export class Street {
     plot.position.set(ox, 0, 0);
     this.scene.add(plot);
     const avatar = avatarFor(p.name);
+    matteify(avatar, this.scene.environmentIntensity);
     this.scene.add(avatar);
     const tag = labelSprite(p.name, { h: 0.55 });
     this.scene.add(tag);

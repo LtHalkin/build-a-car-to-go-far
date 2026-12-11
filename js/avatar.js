@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
+import { bake } from './models.js';
 
 // Blocky character with jointed limbs and procedural animation.
 // Height is about 2 m; feet are at y = 0 of the returned group.
@@ -53,15 +54,16 @@ const rbox = (w, h, d, r = 0.06) => new RoundedBoxGeometry(w, h, d, 2, r);
 
 export function makeAvatar({ shirt = '#2e6be0', accent = '#ff7a1a', pants = '#2a2d33', skin = 0xf2c9a0, hat = 0xff7a1a, label = 'B', face = 'smile' } = {}) {
   const root = new THREE.Group();
-  const skinM = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.6 });
-  const shirtM = new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.75 });
+  // one shared finish for the plain colours, so each joint's pieces merge into one draw call
+  const skinM = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.7 });
+  const shirtM = new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.7 });
   const shirtFront = new THREE.MeshStandardMaterial({ map: shirtTexture(shirt, accent, label), roughness: 0.75 });
-  const pantsM = new THREE.MeshStandardMaterial({ color: pants, roughness: 0.8 });
-  const shoeM = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.5 });
+  const pantsM = new THREE.MeshStandardMaterial({ color: pants, roughness: 0.7 });
+  const shoeM = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.7 });
   const soleM = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.7 });
   const faceM = new THREE.MeshStandardMaterial({ color: skin, map: faceTexture(face), roughness: 0.6 });
-  const hatM = new THREE.MeshStandardMaterial({ color: hat, roughness: 0.55 });
-  const hatDark = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.6 });
+  const hatM = new THREE.MeshStandardMaterial({ color: hat, roughness: 0.7 });
+  const hatDark = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.7 });
 
   const hips = new THREE.Group(); hips.position.y = 0.95; root.add(hips);
   const torso = new THREE.Group(); hips.add(torso);
@@ -107,6 +109,10 @@ export function makeAvatar({ shirt = '#2e6be0', accent = '#ff7a1a', pants = '#2a
   root.add(shadow);
 
   root.traverse((o) => { if (o.isMesh && o !== shadow) { o.castShadow = true; o.receiveShadow = true; } });
+  // merge the pieces that move together (each joint's own meshes) into one draw call per joint
+  shadow.name = 'blob';
+  for (const j of [hips, torso, neck, armL, armR, legL, legR, armL.userData.knee, armR.userData.knee, legL.userData.knee, legR.userData.knee]) j.name = 'joint';
+  bake(root, ['joint', 'blob'], { vcol: true });
 
   const rig = { hips, torso, neck, armL, armR, legL, legR, shadow };
   let phase = 0, blinkT = 2, lookT = 0, lookYaw = 0, lookTarget = 0, t = 0;

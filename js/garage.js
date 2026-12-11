@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, CRATES } from './data.js';
 import { state, GRID, count, addItem, removeItem, commit } from './state.js';
-import { makePart, ghostify, mat, T, envFor, rboxG, bake } from './models.js';
+import { makePart, ghostify, mat, T, envFor, rboxG, bake, matteify, shadowProxy } from './models.js';
 import { makeCrate } from './crates.js';
 import { makeAvatar } from './avatar.js';
 import { sfx } from './audio.js';
@@ -42,6 +42,9 @@ function hazardTexture() {
   return t;
 }
 
+const PICK_LAYER = 2; // parts as click targets only (drawn through the merged car view)
+const SHADOW_LAYER = 1; // drawn only by the sun's shadow camera
+
 export class Garage {
   constructor(renderer, hooks) {
     this.renderer = renderer;
@@ -51,13 +54,14 @@ export class Garage {
     this.scene.fog = new THREE.Fog(0xf1c792, 90, 260);
     this.scene.environment = envFor(renderer);
     this.scene.environmentIntensity = 0.55;
-    this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 290); // just past the fog: nothing further is visible
 
     this.tool = 'build';
     this.selected = null;
     this.rot = 0;
     this.paint = null;
     this.raycaster = new THREE.Raycaster();
+    this.raycaster.layers.enable(PICK_LAYER);
     this.pointer = new THREE.Vector2(-9, -9);
     this.pointerInside = false;
     this.partsGroup = new THREE.Group();
@@ -101,6 +105,11 @@ export class Garage {
     for (const o of [...this.scene.children]) if (!isDynamic(o) && (o.isMesh || o.isGroup || o.type === 'Object3D')) statics.add(o);
     this.scene.add(statics);
     bake(statics, [], { vcol: true });
+    // the yard, the avatar and the shopkeeper are all rough surfaces: cheap matte shading
+    for (const o of [statics, this.avatar, this.npc]) if (o) matteify(o, this.scene.environmentIntensity);
+    // the whole yard's shadow as one mesh that only the sun's shadow camera draws
+    shadowProxy(statics, SHADOW_LAYER);
+    this.sun.shadow.camera.layers.enable(SHADOW_LAYER);
   }
 
   // ------------------------------------------------------------------ world
@@ -657,6 +666,11 @@ export class Garage {
       this.partsGroup.remove(m);
       m.traverse((o) => { if (o.isMesh && o.geometry.userData.merged) o.geometry.dispose(); });
     }
+    if (this.carView) {
+      this.partsGroup.remove(this.carView);
+      this.carView.traverse((o) => { if (o.isMesh && o.geometry.userData.view) o.geometry.dispose(); });
+      this.carView = null;
+    }
     this.meshes.clear();
     this.partColliders = [];
     const has = new Set(state.build.map((p) => key(p.x, p.y, p.z)));
@@ -679,6 +693,22 @@ export class Garage {
       this.meshes.set(m.userData.cellKey, m);
       this.partColliders.push({ minX: p.x - 0.5, maxX: p.x + 0.5, minY: LIFT + p.y, maxY: LIFT + p.y + 1, minZ: p.z - 0.5, maxZ: p.z + 0.5 });
     }
+    // Draw the car as one merged model (a handful of draw calls however many parts it has).
+    // The separate parts stay in place on a layer that is never drawn, only clicked on.
+    // A part that is still popping in keeps drawing on its own so it can animate.
+    const view = new THREE.Group();
+    for (const [k, m] of this.meshes) {
+      if (k === popKey) continue;
+      view.add(m.clone());
+      m.traverse((o) => o.layers.set(PICK_LAYER));
+    }
+    const before = new Set();
+    view.traverse((o) => { if (o.isMesh) before.add(o); });
+    bake(view, [], { pbr: true });
+    view.traverse((o) => { if (o.isMesh && !before.has(o)) o.geometry.userData.view = true; }); // only geometry bake made
+    view.name = 'carView';
+    this.partsGroup.add(view);
+    this.carView = view;
     this.clearGhost();
     this.drawStats();
   }

@@ -513,6 +513,19 @@ export class World {
       }
       for (const [k, v] of this.nodeViews) if (Math.hypot(v.N.x - px, v.N.z - pz) > 820) { dispose(v.g); this.root.remove(v.g); this.nodeViews.delete(k); }
       for (const [k, v] of this.edgeViews) if (edgeDist(v.e, px, pz) > 760) { dispose(v.g); this.root.remove(v.g); this.edgeViews.delete(k); }
+      // Roads and towns are kept loaded well past the fog so they're ready when you get there,
+      // but anything entirely inside the fog is invisible anyway: don't draw it.
+      const fogFar = this.scene.fog ? this.scene.fog.far : 1e9;
+      for (const [, v] of this.nodeViews) {
+        const cull = Math.hypot(v.N.x - px, v.N.z - pz) > fogFar + 160; // towns spread ~150 m around the node
+        if (cull === !!v.culled) continue;
+        v.culled = cull;
+        for (const ch of v.g.children) {
+          if (ch === v.N.beacon) continue; // beacons shine through the fog on purpose
+          if (cull) { ch.userData.wasVisible = ch.visible; ch.visible = false; } else ch.visible = ch.userData.wasVisible !== false;
+        }
+      }
+      for (const [, v] of this.edgeViews) v.g.visible = edgeDist(v.e, px, pz) < fogFar + 20;
     }
     // animate landmarks, beacons, gas rings and pickups
     for (const [, v] of this.nodeViews) {

@@ -22,6 +22,48 @@ export function envFor(renderer) {
   return envCache.get(renderer);
 }
 
+// ---------- matte scenery ----------
+// Rough, non-metal surfaces (ground, walls, signs, fences) look almost the same with Lambert
+// shading as with the full physical model, and Lambert is far cheaper per pixel. What Lambert
+// lacks is the soft light from the environment map, so it is added back: the room environment's
+// diffuse light was measured along the six axes and is applied as albedo × E(world normal),
+// which is exact on those axes and smooth in between.
+const ENV_LIN = 'vec3(0.0855, 0.4655, 0.464)', ENV_SQ = 'vec3(0.7215, 1.1665, 1.025)';
+const matteCache = new WeakMap(); // source material -> Map(envIntensity -> matte twin)
+export function isMatte(m) {
+  return !!m && m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial && !m.userData.pbr && m.metalness <= 0.2 && m.roughness >= 0.55 && !m.envMap;
+}
+export function matte(m, envIntensity) {
+  if (!isMatte(m)) return m;
+  if (!matteCache.has(m)) matteCache.set(m, new Map());
+  const twins = matteCache.get(m);
+  if (!twins.has(envIntensity)) {
+    const l = new THREE.MeshLambertMaterial({
+      color: m.color.clone().multiplyScalar(1 - m.metalness), map: m.map, normalMap: m.normalMap, normalScale: m.normalScale.clone(),
+      emissive: m.emissive.clone(), emissiveIntensity: m.emissiveIntensity, emissiveMap: m.emissiveMap,
+      vertexColors: m.vertexColors, flatShading: m.flatShading, side: m.side, transparent: m.transparent, opacity: m.opacity,
+      alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog, polygonOffset: m.polygonOffset,
+      polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits,
+    });
+    const ei = (envIntensity * 0.95).toFixed(4);
+    l.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { vec3 wn = inverseTransformDirection( normal, viewMatrix );
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * ( dot( ${ENV_LIN}, wn ) + dot( ${ENV_SQ}, wn * wn ) ) * ${ei}; }`);
+    };
+    l.customProgramCacheKey = () => 'matte' + ei;
+    twins.set(envIntensity, l);
+  }
+  return twins.get(envIntensity);
+}
+// swap every eligible material under `root` for its matte twin
+export function matteify(root, envIntensity) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    o.material = Array.isArray(o.material) ? o.material.map((m) => matte(m, envIntensity)) : matte(o.material, envIntensity);
+  });
+}
+
 // ---------- materials ----------
 const matCache = new Map();
 export function mat(color, o = {}) {
@@ -126,14 +168,33 @@ function prepGeo(g) {
 }
 // Plain-coloured materials can share one draw call: the colour moves into the vertices and
 // every such mesh with the same finish merges into a single batch.
+// With { pbr: true } the roughness and metalness move into the vertices too, so plain parts of
+// every finish (chrome, rubber, paint...) share one draw call: used for cars, which are made of
+// dozens of small pieces in many finishes.
 const vcMats = new Map();
-function plainKey(m) {
+function plainKey(m, pbr) {
   if (!m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.map || m.normalMap || m.vertexColors || m.transparent || m.alphaTest) return null;
   if (m.emissiveIntensity > 0 && (m.emissive.r || m.emissive.g || m.emissive.b)) return null;
+  if (m.roughnessMap || m.metalnessMap || m.envMap) return null;
+  if (pbr) return `pbr|${m.flatShading ? 1 : 0}|${m.side}`;
   return `${m.roughness.toFixed(2)}|${m.metalness.toFixed(2)}|${m.flatShading ? 1 : 0}|${m.side}`;
 }
-function vcMaterial(k, m) {
-  if (!vcMats.has(k)) vcMats.set(k, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: m.roughness, metalness: m.metalness, flatShading: m.flatShading, side: m.side }));
+function vcMaterial(k, m, pbr) {
+  if (!vcMats.has(k)) {
+    const v = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: m.roughness, metalness: m.metalness, flatShading: m.flatShading, side: m.side });
+    if (pbr) {
+      v.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPbr;')
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPbr.x;')
+          .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPbr.y;');
+      };
+      v.customProgramCacheKey = () => 'pbrv';
+      v.userData.pbr = true;
+    }
+    vcMats.set(k, v);
+  }
   return vcMats.get(k);
 }
 // Merge every mesh under `node` (excluding subtrees whose name is in `skip`) into one mesh per material.
@@ -145,18 +206,23 @@ export function bake(node, skip = ['wheel', 'flame', 'spin', 'glow'], opts = {})
   const remove = [];
   const walk = (o) => {
     for (const ch of o.children) {
-      if (skip.includes(ch.name)) continue;
+      if (skip.includes(ch.name) || !ch.visible) continue; // hidden things stay as they are
       if (ch.isMesh && !ch.isInstancedMesh && !Array.isArray(ch.material) && ch.children.length === 0) {
         const g = prepGeo(ch.geometry);
         _m.multiplyMatrices(inv, ch.matrixWorld);
         g.applyMatrix4(_m);
-        const pk = opts.vcol ? plainKey(ch.material) : null;
+        const pk = opts.vcol || opts.pbr ? plainKey(ch.material, opts.pbr) : null;
         let k = ch.material.uuid, m = ch.material;
         if (pk) {
-          k = 'vc:' + pk; m = vcMaterial(pk, ch.material);
+          k = 'vc:' + pk; m = vcMaterial(pk, ch.material, opts.pbr);
           const c = ch.material.color, n = g.attributes.position.count, a = new Float32Array(n * 3);
           for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
           g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+          if (opts.pbr) {
+            const r = ch.material.roughness, mt = ch.material.metalness, b = new Float32Array(n * 2);
+            for (let i = 0; i < n; i++) { b[i * 2] = r; b[i * 2 + 1] = mt; }
+            g.setAttribute('pbr', new THREE.BufferAttribute(b, 2));
+          }
         }
         if (!buckets.has(k)) buckets.set(k, { m, list: [] });
         buckets.get(k).list.push(g);
@@ -182,6 +248,38 @@ export function bake(node, skip = ['wheel', 'flame', 'spin', 'glow'], opts = {})
   for (const t of targets) bake(t, skip, opts);
   return node;
 }
+// One position-only mesh that casts every static shadow under `root`, drawn only by the shadow
+// camera (it lives on `layer`). The scenery itself stops casting, so the shadow pass costs one
+// draw call per face-culling mode instead of one per material.
+export function shadowProxy(root, layer) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const sides = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.castShadow || !o.visible || Array.isArray(o.material)) return;
+    const m = o.material;
+    if (m.transparent || m.alphaTest > 0 || m.alphaMap || o.customDepthMaterial) return;
+    let g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
+    if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+    g = g.toNonIndexed();
+    _m.multiplyMatrices(inv, o.matrixWorld);
+    g.applyMatrix4(_m);
+    if (!sides.has(m.side)) sides.set(m.side, []);
+    sides.get(m.side).push(g);
+    o.castShadow = false;
+  });
+  const out = new THREE.Group();
+  out.name = 'shadowProxy';
+  for (const [side, list] of sides) {
+    const mesh = new THREE.Mesh(mergeGeometries(list, false), new THREE.MeshBasicMaterial({ side }));
+    mesh.castShadow = true; mesh.receiveShadow = false; mesh.layers.set(layer);
+    mesh.geometry.userData.merged = true;
+    out.add(mesh);
+  }
+  root.add(out);
+  return out;
+}
+
 // ---------- parts ----------
 function frameMat(d, color) {
   const t = T[d.tex];

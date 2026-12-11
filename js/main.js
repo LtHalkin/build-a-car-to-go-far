@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './perf.js';
 import { ITEMS } from './data.js';
 import { state, commit, computeSpec, checkRestock, offlineEarnings, save, isNewPlayer, onChange, gameSpeed, runtime } from './state.js';
 import { initTextures } from './models.js';
@@ -16,7 +17,11 @@ function boot() {
   const canvas = $('c');
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // Full resolution always. Multisampling only where pixels are big enough for jagged edges to
+    // show: on high-density screens (phones, retina) the extra pixels already smooth the edges,
+    // and multisampling on top of them roughly doubled the cost of every frame.
+    const dpr = window.devicePixelRatio || 1;
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: dpr < 1.5, powerPreference: 'high-performance' });
   } catch (e) {
     $('loading').querySelector('.sub').textContent = 'WebGL is not available in this browser.';
     return;

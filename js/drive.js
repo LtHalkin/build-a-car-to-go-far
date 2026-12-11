@@ -13,6 +13,15 @@ const DT = 1 / 240;
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.floor(n).toLocaleString('en-US');
 const BOLT_VALUE = 10;
+// HUD writes go through a cache, so the page is only touched when a value really changes
+// (rewriting a dozen labels every frame made the browser restyle the HUD every frame).
+const _el = {}, _hud = {};
+const hudEl = (id) => _el[id] || (_el[id] = $(id));
+function hudText(id, v) { if (_hud[id] !== v) { _hud[id] = v; hudEl(id).textContent = v; } }
+function hudStyle(id, prop, v) { const k = id + '|' + prop; if (_hud[k] !== v) { _hud[k] = v; hudEl(id).style[prop] = v; } }
+function hudVar(id, prop, v) { const k = id + '|' + prop; if (_hud[k] !== v) { _hud[k] = v; hudEl(id).style.setProperty(prop, v); } }
+function hudClass(id, cls, on) { const k = id + '.' + cls; if (_hud[k] !== on) { _hud[k] = on; hudEl(id).classList.toggle(cls, on); } }
+const _fw = new THREE.Vector3();
 const DISCOVERY_BONUS = 300;
 
 function skyDome() {
@@ -244,15 +253,19 @@ export class DriveMode {
       if (d.cat === 'booster') this.flames.push(m.getObjectByName('flame'));
       car.add(m);
     }
-    bake(car);
-    car.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    bake(car, undefined, { pbr: true });
+    car.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (!o.geometry.userData.shared) o.geometry.userData.merged = true; } });
     return car;
   }
 
   start(spec, opts = {}) {
     this.spec = spec;
     if (this.race) { this.race.dispose(); this.race = null; }
-    if (this.car) this.scene.remove(this.car);
+    if (this.car) {
+      this.scene.remove(this.car);
+      // free the last run's merged car on the GPU (repeated runs used to pile these up)
+      this.car.traverse((o) => { if (o.isMesh && o.geometry.userData.merged) o.geometry.dispose(); });
+    }
     this.car = this.buildCarMesh(spec);
     this.scene.add(this.car);
     let minY = 0;
@@ -580,30 +593,29 @@ export class DriveMode {
   updateHud() {
     const veh = this.vehicle;
     const spec = this.spec;
-    $('hud-dist').textContent = `${fmt(this.distance)} m`;
-    $('hud-earn').textContent = `+${fmt(earningsFor(this.distance) + this.bonus)}`;
+    hudText('hud-dist', `${fmt(this.distance)} m`);
+    hudText('hud-earn', `+${fmt(earningsFor(this.distance) + this.bonus)}`);
     const kmh = veh.speed() * 3.6;
-    $('hud-speed').textContent = fmt(kmh);
-    $('hud-gear').textContent = veh.v.dot(veh.forward(new THREE.Vector3())) < -0.5 && this.input.brake ? 'R' : veh.gear;
-    $('hud-needle').style.transform = `rotate(${-120 + Math.min(240, (kmh / 300) * 240)}deg)`;
+    hudText('hud-speed', fmt(kmh));
+    hudText('hud-gear', String(veh.v.dot(veh.forward(_fw)) < -0.5 && this.input.brake ? 'R' : veh.gear));
+    hudStyle('hud-needle', 'transform', `rotate(${(-120 + Math.min(240, (kmh / 300) * 240)).toFixed(1)}deg)`);
     const fuelPct = spec.fuelCap ? (veh.fuel / spec.fuelCap) * 100 : 0;
-    $('hud-fuel').style.setProperty('--p', fuelPct.toFixed(1));
-    $('hud-fuel-txt').textContent = `${veh.fuel.toFixed(1)} / ${spec.fuelCap} L`;
-    $('hud-fuel').classList.toggle('low', fuelPct < 20);
+    hudVar('hud-fuel', '--p', fuelPct.toFixed(1));
+    hudText('hud-fuel-txt', `${veh.fuel.toFixed(1)} / ${spec.fuelCap} L`);
+    hudClass('hud-fuel', 'low', fuelPct < 20);
     const hpPct = (veh.health / spec.health) * 100;
-    $('hud-health-bar').style.width = `${hpPct}%`;
-    $('hud-health-bar').classList.toggle('low', hpPct < 30);
-    if (spec.thrust > 0) $('hud-boost-bar').style.width = `${(veh.boostLeft / spec.boostImpulse) * 100}%`;
-    const airEl = $('hud-air');
-    if (!veh.grounded && veh.airTime > 0.6) { airEl.textContent = `AIR ${veh.airTime.toFixed(1)}s`; airEl.classList.add('show'); }
-    else airEl.classList.remove('show');
+    hudStyle('hud-health-bar', 'width', `${hpPct.toFixed(1)}%`);
+    hudClass('hud-health-bar', 'low', hpPct < 30);
+    if (spec.thrust > 0) hudStyle('hud-boost-bar', 'width', `${((veh.boostLeft / spec.boostImpulse) * 100).toFixed(1)}%`);
+    if (!veh.grounded && veh.airTime > 0.6) { hudText('hud-air', `AIR ${veh.airTime.toFixed(1)}s`); hudClass('hud-air', 'show', true); }
+    else hudClass('hud-air', 'show', false);
     this._mm = (this._mm || 0) + 1;
     if (this._mm % 3 === 0) {
-      const f = veh.forward(new THREE.Vector3());
+      const f = veh.forward(_fw);
       const cars = this.world.traffic.cars.map((c) => c.mesh.position);
       this.minimap.draw(veh.p.x, veh.p.z, Math.atan2(f.x, f.z), this.discovered(), cars);
       const rq = roadNear(veh.p.x, veh.p.z);
-      $('hud-road').textContent = zoneAt(veh.p.z).name.toUpperCase() + (rq.edge && rq.d < rq.hw + 1 ? '' : ' · OFF ROAD');
+      hudText('hud-road', zoneAt(veh.p.z).name.toUpperCase() + (rq.edge && rq.d < rq.hw + 1 ? '' : ' · OFF ROAD'));
     }
   }
 
