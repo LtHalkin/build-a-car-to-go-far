@@ -54,14 +54,23 @@ export class RaceSession {
   }
 
   get frozen() { return Date.now() < this.goAt; }
+  // During the countdown the car is parked: no pedals (the brake pedal reverses a stopped car,
+  // which used to roll racers backwards off the grid), and it is pinned to its grid spot.
   control(input) {
     if (!this.frozen) return;
-    input.throttle = 0; input.brake = true; input.handbrake = true; input.boost = false;
+    input.throttle = 0; input.brake = false; input.handbrake = true; input.boost = false;
+  }
+  hold() {
+    const v = this.drive.vehicle;
+    if (!this.spot) this.spot = { x: v.p.x, z: v.p.z, q: v.q.clone() };
+    v.p.x = this.spot.x; v.p.z = this.spot.z; v.q.copy(this.spot.q);
+    v.v.x = 0; v.v.z = 0; if (v.v.y > 0) v.v.y = 0; v.w.set(0, 0, 0);
   }
 
   update(dt) {
     const d = this.drive;
     const left = this.goAt - Date.now();
+    if (left > 0) this.hold();
     if (left > 0) {
       const n = Math.ceil(left / 1000);
       if (n !== this.count) {
@@ -88,10 +97,14 @@ export class RaceSession {
       gh.g.quaternion.slerp(gh.q.set(t[3], t[4], t[5], t[6]).normalize(), k);
       gh.tag.position.set(gh.g.position.x, gh.g.position.y + 2.6, gh.g.position.z);
     }
-    if (!this.finished && !this.done && !this.frozen && d.distance >= this.len) {
+    // over the line: the distance, or driving through the FINISH arch itself
+    const a = this.arch, p = d.vehicle.p;
+    const pastArch = a && a.children.length && d.distance > this.len - 40 &&
+      (p.x - a.position.x) * Math.sin(a.rotation.y) + (p.z - a.position.z) * Math.cos(a.rotation.y) > 0;
+    if (!this.finished && !this.done && !this.frozen && (d.distance >= this.len || pastArch)) {
       this.finished = true;
       this.time = Date.now() - this.goAt;
-      net.send({ t: 'rd', dist: d.distance });
+      net.send({ t: 'rd', dist: Math.max(d.distance, this.len) });
       sfx('legendary');
       d.finish('Crossed the finish line!');
     }
