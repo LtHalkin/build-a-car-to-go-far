@@ -333,7 +333,8 @@ export function showResults(r, { newBest, onGarage, onAgain, race, onShown }) {
     <div class="big">${fmt(r.distance)} m</div>
     ${newBest ? '<div class="newbest">NEW BEST!</div>' : `<div class="note">Best: ${fmt(state.best)} m</div>`}
     <div class="earned"><i class="bolt-ico"></i>Earned <b>${fmt(r.earned)}</b></div>
-    ${r.bonus ? `<div class="bonus-row"><span>Distance <b>${fmt(r.earned - r.bonus)}</b></span><span>Pickups <b>${fmt(r.bolts * 10)}</b></span>${r.found && r.found.length ? `<span>Discoveries <b>${fmt(r.bonus - r.bolts * 10)}</b></span>` : ''}</div>` : ''}
+    ${r.bonus ? `<div class="bonus-row"><span>Distance <b>${fmt(r.earned - r.bonus)}</b></span><span>Pickups <b>${fmt(r.bolts * 10)}</b></span>${r.stunts ? `<span>Stunts &amp; events <b>${fmt(r.stunts)}</b></span>` : ''}${r.found && r.found.length ? `<span>Discoveries <b>${fmt(r.bonus - r.bolts * 10 - (r.stunts || 0))}</b></span>` : ''}</div>` : ''}
+    ${r.loot && r.loot.length ? `<div class="found">📦 ${r.loot.map(esc).join(' · ')}</div>` : ''}
     ${r.found && r.found.length ? `<div class="found">★ ${r.found.map(esc).join(' · ')}</div>` : ''}
     ${race ? '<div class="race-res" id="race-res"></div>' : ''}
     <div class="sub"><span>Top speed <b>${fmt(r.maxSpeed * 3.6)} km/h</b></span><span>Longest jump <b>${r.bestAir.toFixed(1)}s</b></span></div>
@@ -355,6 +356,7 @@ export function openHelp() {
       <li><b>Every car needs</b> a seat, an engine, fuel and wheels. Wheels ahead of the centre of the car steer.</li>
       <li><b>Drive.</b> <kbd>W</kbd> gas, <kbd>S</kbd> brake / reverse, <kbd>A</kbd><kbd>D</kbd> steer, <kbd>Space</kbd> handbrake drift, <kbd>Shift</kbd> boosters, <kbd>C</kbd> camera, <kbd>R</kbd> flip back over. The run ends when the tank is dry, the hull is wrecked, you sink, or you stay flipped.</li>
       <li><b>The long road.</b> One road runs north through zone after zone: dust flats, red mesas, meadows, pine forest, lake country, frost peaks and beyond. Your distance is how far along the road you get. There's no fuel on the road, so the tank you build with is all you get. Grab bolts on the way, find landmarks (<b>?</b> on the map) for +300, and mind the traffic.</li>
+      <li><b>Road events.</b> Every half a minute or so something happens up ahead: a bolt rush, boost pads, a supply drop with bolts or a free part inside, a rockslide to dodge, a checkpoint dash against the clock, or a storm to push through. Big air and near misses with traffic pay extra too.</li>
       <li><b>Earn bolts</b> for every metre. Longer runs pay more per metre.</li>
       <li><b>Upgrade.</b> Buy frames, wheels, fuel and boosters in the Shop. Engines come from crates; merge three of a kind into a rarer, stronger one.</li>
       <li>Your garage crew earns bolts while you’re away, based on your best distance (${fmt(offlineRate())} / hour right now).</li>

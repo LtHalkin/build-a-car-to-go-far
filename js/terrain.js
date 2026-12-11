@@ -589,6 +589,7 @@ export function chunkProps(cx, cz) {
 
 // ------------------------------------------------------------------ colliders
 export const dynamicBoxes = []; // traffic, filled by the world each frame
+export const sceneryCyls = []; // solid set pieces beside the road (events.js)
 export function collidersNear(x, z, rad, out) {
   out.spheres.length = 0; out.cyls.length = 0; out.boxes.length = 0;
   const c0x = Math.floor((x - rad - 4) / CHUNK), c1x = Math.floor((x + rad + 4) / CHUNK);
@@ -605,6 +606,7 @@ export function collidersNear(x, z, rad, out) {
     for (const c of N.cyls) { const l = rad + c.r; if ((c.x - x) ** 2 + (c.z - z) ** 2 < l * l) out.cyls.push(c); }
     for (const b of N.boxes) { const l = rad + b.r; if ((b.x - x) ** 2 + (b.z - z) ** 2 < l * l) out.boxes.push(b); }
   }
+  for (const c of sceneryCyls) { const l = rad + c.r; if ((c.x - x) ** 2 + (c.z - z) ** 2 < l * l) out.cyls.push(c); }
   for (const b of dynamicBoxes) { const l = rad + b.r; if ((b.x - x) ** 2 + (b.z - z) ** 2 < l * l) out.boxes.push(b); }
   return out;
 }

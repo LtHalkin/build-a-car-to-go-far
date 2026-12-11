@@ -398,6 +398,13 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .hud-refuel { position: absolute; bottom: 200px; left: 50%; transform: translateX(-50%); background: var(--teal); color: var(--ink); font-weight: 800; padding: 8px 18px; border-radius: 999px; box-shadow: 0 4px 0 #000; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .hud-refuel.show { opacity: 1; animation: pulse .8s infinite; }
 #pops { position: absolute; left: 50%; top: 42%; pointer-events: none; }
+/* road events: a card under the minimap */
+.hud-event { position: absolute; left: 14px; top: 250px; display: flex; align-items: center; gap: 10px; min-width: 210px; max-width: 280px; background: rgba(27,31,42,.92); border-radius: 14px; padding: 9px 14px 9px 10px; box-shadow: 0 4px 0 #000; border-left: 5px solid var(--gold); opacity: 0; transform: translateX(-20px); transition: all .3s; pointer-events: none; }
+.hud-event.show { opacity: 1; transform: none; }
+.hud-event i { font-style: normal; font-size: 28px; line-height: 1; }
+.hud-event b { display: block; font-family: Bungee, sans-serif; font-weight: 400; font-size: 16px; color: var(--gold); letter-spacing: .02em; }
+.hud-event span { display: block; font-size: 12.5px; font-weight: 700; color: var(--cream); margin-top: 1px; }
+@media (max-width: 900px), (max-height: 560px) { .hud-event { top: 180px; min-width: 0; padding: 6px 10px 6px 8px; } .hud-event i { font-size: 22px; } .hud-event b { font-size: 13px; } .hud-event span { font-size: 11px; } }
 .pop { position: absolute; left: 0; top: 0; transform: translateX(-50%); font-family: Bungee, sans-serif; font-size: 26px; color: var(--cream); text-shadow: 2px 2px 0 #000; animation: popup 1.2s forwards; white-space: nowrap; }
 .pop.gold { color: var(--gold); }
 @keyframes popup { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.7); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } 100% { opacity: 0; transform: translate(-50%, -70px) scale(1); } }

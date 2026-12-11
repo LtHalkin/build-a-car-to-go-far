@@ -5,6 +5,7 @@ import { World } from './world.js';
 import { heightAt, startPose, WATER, CELL, nodeInfo, LANDMARKS, roadNear, biomeAt, cameraBoxesNear, zoneAt } from './terrain.js';
 import { Vehicle } from './physics.js';
 import { adminOn, adminNum } from './state.js';
+import { RoadEvents } from './events.js';
 import { RaceSession } from './race.js';
 import { Minimap } from './minimap.js';
 import { engineStart, engineUpdate, engineStop, skidUpdate, sfx } from './audio.js';
@@ -174,6 +175,7 @@ export class DriveMode {
     this.sparks = new Particles(this.scene, 120, 0.25, { add: true, opacity: 1, decay: 2.5, grav: 12 });
     this.skids = new SkidMarks(this.scene);
     this.minimap = new Minimap($('minimap'));
+    this.events = new RoadEvents(this);
     this.bindInput();
   }
 
@@ -293,6 +295,7 @@ export class DriveMode {
     this.bonus = 0;
     this.boltsGot = 0;
     this.found = [];
+    this.loot = [];
     this.usedStations = new Set();
     this.time = 0;
     this.acc = 0;
@@ -318,6 +321,7 @@ export class DriveMode {
     $('hud-boost-wrap').hidden = !(spec.thrust > 0);
     $('hud-flip').textContent = `R flip (${this.flipsLeft})`;
     $('hud-zone').className = 'hud-zone';
+    this.events.reset(!opts.race); // road events and stunt bonuses are for solo runs
     if (opts.race) this.race = new RaceSession(this, opts.race);
     else this.message('GO!', 1.2);
     engineStart();
@@ -388,7 +392,7 @@ export class DriveMode {
     engineStop();
     const distance = Math.max(0, Math.floor(this.distance));
     if (this.race) this.race.end();
-    this.hooks.onRunEnd({ race: this.race, distance, earned: earningsFor(distance) + this.bonus, bonus: this.bonus, bolts: this.boltsGot, found: this.found, reason, maxSpeed: this.maxSpeed, bestAir: this.bestAir });
+    this.hooks.onRunEnd({ race: this.race, distance, earned: earningsFor(distance) + this.bonus, bonus: this.bonus, bolts: this.boltsGot, found: this.found, loot: this.loot, stunts: this.events.total, events: this.events.count, reason, maxSpeed: this.maxSpeed, bestAir: this.bestAir });
   }
 
   // pickups, gas stations, discoveries, town banners
@@ -470,6 +474,7 @@ export class DriveMode {
         if (veh.lastHit && veh.lastHit.kind === 'traffic' && !this._honk) { this._honk = true; this.message('WATCH THE TRAFFIC!', 1, 'bad'); setTimeout(() => (this._honk = false), 2000); }
       }
       this.checkWorld(dt);
+      this.events.update(dt); // scenery always; events only in solo runs
       if (this.race) this.race.update(dt);
       if (this.ended) return;
       // end conditions
@@ -642,6 +647,7 @@ export class DriveMode {
 
   exit() {
     this.active = false;
+    this.events.reset(false);
     if (this.race) { this.race.dispose(); this.race = null; }
     engineStop();
   }
