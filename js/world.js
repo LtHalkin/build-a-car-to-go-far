@@ -680,6 +680,7 @@ class Traffic {
     }
   }
   update(dt, px, pz) {
+    if (this.off) { if (this.cars.length) this.clear(); dynamicBoxes.length = 0; return; } // admin: empty roads
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.cars.length < 9) { this.spawnT = 0.6; this.spawn(px, pz); }
     dynamicBoxes.length = 0;

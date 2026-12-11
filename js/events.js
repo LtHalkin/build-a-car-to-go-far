@@ -3,7 +3,8 @@
 // balloons, rock arches, dust devils, lookout towers, lighthouses, ice spires).
 import * as THREE from 'three';
 import { ITEMS } from './data.js';
-import { addItem } from './state.js';
+import { addItem, adminNum, adminOn } from './state.js';
+import { liveEvent } from './liveevent.js';
 import { roadNear, heightAt, zoneAt, WATER, sceneryCyls, nodeInfo, CELL } from './terrain.js';
 import { boltGeometry, boltMaterial } from './props.js';
 import { sfx } from './audio.js';
@@ -45,7 +46,7 @@ const LM = (color, o = {}) => new THREE.MeshLambertMaterial({ color, ...o });
 const once = (() => { const m = new Map(); return (k, f) => (m.has(k) ? m.get(k) : (m.set(k, f()), m.get(k))); })();
 
 // ---------------------------------------------------------------- events
-const EVENTS = {
+export const EVENTS = {
   rush: { icon: '💰', name: 'BOLT RUSH', note: 'Grab the bolts on the road ahead!' },
   boost: { icon: '⚡', name: 'BOOST STRIP', note: 'Hit the glowing pads!' },
   drop: { icon: '📦', name: 'SUPPLY DROP', note: 'A crate is landing ahead: drive through it' },
@@ -114,12 +115,14 @@ export class RoadEvents {
     this.stunts(dt);
     if (this.ev) { this.ev.update(dt); if (this.ev.done) this.end(); return; }
     if (d.time < 6 && !this.force) return;
+    const live = liveEvent();
+    this.next = Math.min(this.next, this.gap()[1]); // an admin event can speed things up mid-wait
     this.next -= dt;
     if (this.next > 0 && !this.force) return;
     const Z = zoneAt(veh.p.z);
-    const list = BY_ZONE[Z.type] || BY_ZONE.desert;
+    const list = live === 'rain' ? ['rush', 'drop'] : live === 'crates' ? ['drop'] : BY_ZONE[Z.type] || BY_ZONE.desert;
     let type = pick(list);
-    if (type === this.lastType) type = pick(list);
+    if (type === this.lastType && list.length > 1) type = pick(list);
     if (this.force) { type = this.force; this.force = null; }
     const make = { rush: Rush, boost: Boost, drop: Drop, rocks: Rolling, avalanche: Rolling, logs: Rolling, gate: Gate, sandstorm: Storm, blizzard: Storm, fog: Storm }[type];
     const ev = new make(this, type, Z);
@@ -130,13 +133,22 @@ export class RoadEvents {
     this.show(type);
     sfx('reveal');
   }
+  // seconds between events: admins can turn the rate up, and admin events crank it further
+  gap() {
+    const live = liveEvent();
+    if (live === 'rain' || live === 'chaos') return [4, 7];
+    if (live === 'crates') return [6, 9];
+    const r = Math.max(1, adminNum('evRate'));
+    return [18 / r, 30 / r];
+  }
   // start a given event now (admin panel and tests)
   trigger(type) { if (!EVENTS[type]) return false; this.end(true); this.force = type; return true; }
   end(silent) {
     if (!this.ev) return;
     this.ev.dispose();
     this.ev = null;
-    this.next = rnd(18, 30);
+    const [a, b] = this.gap();
+    this.next = rnd(a, b);
     if (!silent) setTimeout(() => { if (!this.ev) this.hide(); }, 2200);
   }
 
@@ -189,7 +201,7 @@ class Rush {
   }
   update(dt) {
     this.t += dt;
-    const veh = this.h.d.vehicle, r = Math.max(1.8, veh.radius * 0.9);
+    const veh = this.h.d.vehicle, r = adminOn('magnet') ? 10 : Math.max(1.8, veh.radius * 0.9);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), this.t * 3);
     this.items.forEach((it, i) => {
       if (!it.got && (it.x - veh.p.x) ** 2 + (it.y - veh.p.y) ** 2 + (it.z - veh.p.z) ** 2 < r * r) {
@@ -302,7 +314,7 @@ class Drop {
   }
   open() {
     sfx('legendary');
-    if (Math.random() < 0.35) {
+    if (Math.random() < 0.35 || liveEvent() === 'crates') {
       // a free part: wheels, frames, boosters, wings, fuel... rarer and pricier further up the road
       const pool = Object.values(ITEMS).filter((d) => d.cat !== 'engine' && d.price <= 150 + this.zone * 220);
       const d = pick(pool.length ? pool : Object.values(ITEMS));

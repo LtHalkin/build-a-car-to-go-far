@@ -6,6 +6,7 @@ import { heightAt, startPose, WATER, CELL, nodeInfo, LANDMARKS, roadNear, biomeA
 import { Vehicle } from './physics.js';
 import { adminOn, adminNum } from './state.js';
 import { RoadEvents } from './events.js';
+import { liveEvent } from './liveevent.js';
 import { RaceSession } from './race.js';
 import { Minimap } from './minimap.js';
 import { engineStart, engineUpdate, engineStop, skidUpdate, sfx } from './audio.js';
@@ -181,8 +182,9 @@ export class DriveMode {
 
   bindInput() {
     window.addEventListener('keydown', (e) => {
-      if (!this.active || e.target.tagName === 'INPUT') return;
+      if (!this.active || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || document.querySelector('#modal-root .backdrop')) return;
       this.keys.add(e.code);
+      if (e.code === 'KeyJ') this.rocketJump();
       if (e.code === 'KeyR') this.tryRightUp();
       if (e.code === 'KeyC') this.cycleCam();
       if (e.code === 'Escape') this.finish('Ended the run');
@@ -214,6 +216,14 @@ export class DriveMode {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', (e) => { if (!this.active) return; this.look.zoom = THREE.MathUtils.clamp(this.look.zoom * (1 + Math.sign(e.deltaY) * 0.1), 0.6, 2.2); }, { passive: true });
+  }
+  // admin: J launches the car into the air
+  rocketJump() {
+    if (!this.vehicle || this.ended || !adminOn('jump') || this.time - (this._jumpAt || -9) < 0.8) return;
+    this._jumpAt = this.time;
+    this.vehicle.v.y = Math.max(this.vehicle.v.y, 0) + 13;
+    this.shake = Math.max(this.shake || 0, 0.4);
+    sfx('jump');
   }
   cycleCam() {
     this.camMode = (this.camMode + 1) % 3;
@@ -285,8 +295,7 @@ export class DriveMode {
     this.vehicle = new Vehicle(spec, start, pose.yaw);
     this.vehicle.infFuel = adminOn('infFuel');
     this.vehicle.god = adminOn('god');
-    if (adminOn('lowGrav')) this.vehicle.grav = 0.3;
-    this.vehicle.P *= adminNum('power');
+    this.baseP = this.vehicle.P; // admin power and admin events scale this every frame
     this.world.reset();
     this.world.update(sx, sz, 0, this.discovered());
     this.distance = 0;
@@ -296,6 +305,7 @@ export class DriveMode {
     this.boltsGot = 0;
     this.found = [];
     this.loot = [];
+    this.doubled = false;
     this.usedStations = new Set();
     this.time = 0;
     this.acc = 0;
@@ -392,7 +402,8 @@ export class DriveMode {
     engineStop();
     const distance = Math.max(0, Math.floor(this.distance));
     if (this.race) this.race.end();
-    this.hooks.onRunEnd({ race: this.race, distance, earned: earningsFor(distance) + this.bonus, bonus: this.bonus, bolts: this.boltsGot, found: this.found, loot: this.loot, stunts: this.events.total, events: this.events.count, reason, maxSpeed: this.maxSpeed, bestAir: this.bestAir });
+    const mult = this.doubled && !this.race ? 2 : 1;
+    this.hooks.onRunEnd({ race: this.race, distance, earned: (earningsFor(distance) + this.bonus) * mult, mult, bonus: this.bonus, bolts: this.boltsGot, found: this.found, loot: this.loot, stunts: this.events.total, events: this.events.count, reason, maxSpeed: this.maxSpeed, bestAir: this.bestAir });
   }
 
   // pickups, gas stations, discoveries, town banners
@@ -404,7 +415,7 @@ export class DriveMode {
       sfx('clang');
       this.shake = Math.max(this.shake || 0, 0.25);
     }
-    for (const p of this.world.collect(veh.p, Math.max(1.4, veh.radius * 0.8))) {
+    for (const p of this.world.collect(veh.p, adminOn('magnet') ? 10 : Math.max(1.4, veh.radius * 0.8))) {
       if (p.kind === 'bolt') { this.bonus += BOLT_VALUE; this.boltsGot++; sfx('pickup'); this.popText(`+${BOLT_VALUE}`, 'gold'); }
       else { veh.refuel(this.spec.fuelCap * 0.35); sfx('refuel'); this.message('FUEL +35%', 1.2); }
     }
@@ -448,6 +459,11 @@ export class DriveMode {
     if (this.race && !this.ended) this.race.control(this.input);
     const veh = this.vehicle;
     if (!this.ended) {
+      // admin cheats and admin events can switch on and off mid-run
+      const live = liveEvent();
+      veh.grav = adminOn('lowGrav') || live === 'moon' ? 0.3 : 1;
+      veh.P = this.baseP * adminNum('power') * (live === 'turbo' ? 2 : 1);
+      if (live === 'double') this.doubled = true;
       this.acc += Math.min(dt, 1);
       let steps = 0;
       const prevHealth = veh.health;
@@ -502,6 +518,7 @@ export class DriveMode {
     this.dust.update(dt);
     this.sparks.update(dt);
     this.skids.flush();
+    this.world.traffic.off = adminOn('noTraffic');
     this.world.update(veh.p.x, veh.p.z, dt, this.discovered());
 
     // sync visuals
@@ -620,7 +637,7 @@ export class DriveMode {
     const veh = this.vehicle;
     const spec = this.spec;
     hudText('hud-dist', `${fmt(this.distance)} m`);
-    hudText('hud-earn', `+${fmt(earningsFor(this.distance) + this.bonus)}`);
+    hudText('hud-earn', `+${fmt((earningsFor(this.distance) + this.bonus) * (this.doubled && !this.race ? 2 : 1))}${this.doubled && !this.race ? ' ×2' : ''}`);
     const kmh = veh.speed() * 3.6;
     hudText('hud-speed', fmt(kmh));
     hudText('hud-gear', String(veh.v.dot(veh.forward(_fw)) < -0.5 && this.input.brake ? 'R' : veh.gear));

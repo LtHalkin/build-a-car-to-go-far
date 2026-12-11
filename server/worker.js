@@ -11,7 +11,8 @@ const RACE_MAX_MS = 240_000;
 const ADMIN_CODE = 'alan';
 // Bump when the room code changes: a room with people in it keeps running the old code until it
 // empties, so new connections go to fresh rooms that run the new code.
-const ROOM_VERSION = 3;
+const ROOM_VERSION = 4;
+const LIVE_KINDS = new Set(['double', 'rain', 'crates', 'chaos', 'moon', 'turbo']);
 const PBKDF2_ITER = 100_000;
 const SESSION_DAYS = 120;
 
@@ -235,6 +236,12 @@ export class Room extends DurableObject {
     for (const q of this.players.values()) if (q !== except && q.ready) this.send(q, s);
   }
   pub(p) { return { id: p.id, name: p.name, slot: p.slot, build: p.build, s: p.s, mode: p.mode, account: p.account }; }
+  // the admin event running on this street, if any
+  aevView() {
+    const e = this.aev, now = Date.now();
+    if (!e || e.until <= now) return null;
+    return { kind: e.kind, left: e.until - now, by: e.by };
+  }
   raceView() {
     const r = this.race || this.lastRace;
     if (!r) return null;
@@ -264,7 +271,7 @@ export class Room extends DurableObject {
       p.build = cleanBuild(m.build);
       p.ready = true;
       this.players.set(p.id, p);
-      this.send(p, { t: 'welcome', id: p.id, slot: p.slot, name: p.name, account: p.account, now: Date.now(), players: [...this.players.values()].filter((q) => q !== p).map((q) => this.pub(q)), race: this.raceView() });
+      this.send(p, { t: 'welcome', id: p.id, slot: p.slot, name: p.name, account: p.account, now: Date.now(), players: [...this.players.values()].filter((q) => q !== p).map((q) => this.pub(q)), race: this.raceView(), aev: this.aevView() });
       this.all({ t: 'join', p: this.pub(p) }, p);
       return;
     }
@@ -308,6 +315,38 @@ export class Room extends DurableObject {
         if (!targets.length) { this.send(p, { t: 'sys', text: 'Nobody to send that to.' }); return; }
         for (const q of targets) this.send(q, { t: 'gift', from: p.name, bolts, item, n });
         this.send(p, { t: 'giftok', count: targets.length, to: m.to === 'all' ? 'everyone' : targets[0].name, bolts, item, n });
+        break;
+      }
+      case 'aev': { // admins start (or stop) an event for everyone on the street
+        if (!p.admin) { this.send(p, { t: 'sys', text: 'Only admins can start events.' }); return; }
+        p.aevs = (p.aevs || []).filter((t) => now - t < 10_000);
+        if (p.aevs.length >= 6) { this.send(p, { t: 'sys', text: 'Wait a few seconds before changing the event again.' }); return; }
+        p.aevs.push(now);
+        if (m.kind == null) { this.aev = null; this.all({ t: 'aev', ev: null }); break; }
+        if (!LIVE_KINDS.has(m.kind)) return;
+        const secs = Math.max(30, Math.min(3600, Math.floor(+m.secs || 300)));
+        this.aev = { kind: m.kind, until: now + secs * 1000, by: p.name };
+        this.all({ t: 'aev', ev: this.aevView() });
+        break;
+      }
+      case 'ann': { // admin announcement across everyone's screen
+        if (!p.admin) { this.send(p, { t: 'sys', text: 'Only admins can make announcements.' }); return; }
+        p.anns = (p.anns || []).filter((t) => now - t < 10_000);
+        if (p.anns.length >= 3) { this.send(p, { t: 'sys', text: 'Wait a few seconds before announcing again.' }); return; }
+        let text = String(m.text || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!text) return;
+        p.anns.push(now);
+        this.all({ t: 'ann', from: p.name, text: cleanChat(text) });
+        break;
+      }
+      case 'rst': { // admin restocks the shop for everyone on the street
+        if (!p.admin) { this.send(p, { t: 'sys', text: 'Only admins can restock everyone.' }); return; }
+        p.rsts = (p.rsts || []).filter((t) => now - t < 10_000);
+        if (p.rsts.length >= 3) { this.send(p, { t: 'sys', text: 'Wait a few seconds before restocking again.' }); return; }
+        p.rsts.push(now);
+        const others = [...this.players.values()].filter((q) => q !== p && q.ready);
+        for (const q of others) this.send(q, { t: 'rst', from: p.name });
+        this.send(p, { t: 'rstok', count: others.length });
         break;
       }
       case 'rj': this.raceJoin(p); break;

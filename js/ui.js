@@ -6,6 +6,8 @@ import { crateIcon, makeCrate, Stage } from './crates.js';
 import { sfx } from './audio.js';
 import { net } from './net.js';
 import { ZONES, zoneAt } from './terrain.js';
+import { LIVE, liveInfo, startLive, onLive, showAnnounce } from './liveevent.js';
+import { EVENTS as ROAD_EVENTS } from './events.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.floor(n).toLocaleString('en-US');
@@ -332,8 +334,8 @@ export function showResults(r, { newBest, onGarage, onAgain, race, onShown }) {
     <div class="reason">${esc(r.reason)}</div>
     <div class="big">${fmt(r.distance)} m</div>
     ${newBest ? '<div class="newbest">NEW BEST!</div>' : `<div class="note">Best: ${fmt(state.best)} m</div>`}
-    <div class="earned"><i class="bolt-ico"></i>Earned <b>${fmt(r.earned)}</b></div>
-    ${r.bonus ? `<div class="bonus-row"><span>Distance <b>${fmt(r.earned - r.bonus)}</b></span><span>Pickups <b>${fmt(r.bolts * 10)}</b></span>${r.stunts ? `<span>Stunts &amp; events <b>${fmt(r.stunts)}</b></span>` : ''}${r.found && r.found.length ? `<span>Discoveries <b>${fmt(r.bonus - r.bolts * 10 - (r.stunts || 0))}</b></span>` : ''}</div>` : ''}
+    <div class="earned"><i class="bolt-ico"></i>Earned <b>${fmt(r.earned)}</b>${r.mult > 1 ? ' <span class="x2">×2 DOUBLE BOLTS</span>' : ''}</div>
+    ${r.bonus ? `<div class="bonus-row"><span>Distance <b>${fmt(r.earned / (r.mult || 1) - r.bonus)}</b></span><span>Pickups <b>${fmt(r.bolts * 10)}</b></span>${r.stunts ? `<span>Stunts &amp; events <b>${fmt(r.stunts)}</b></span>` : ''}${r.found && r.found.length ? `<span>Discoveries <b>${fmt(r.bonus - r.bolts * 10 - (r.stunts || 0))}</b></span>` : ''}</div>` : ''}
     ${r.loot && r.loot.length ? `<div class="found">📦 ${r.loot.map(esc).join(' · ')}</div>` : ''}
     ${r.found && r.found.length ? `<div class="found">★ ${r.found.map(esc).join(' · ')}</div>` : ''}
     ${race ? '<div class="race-res" id="race-res"></div>' : ''}
@@ -403,13 +405,13 @@ export function openCodes() {
 
 // ---------------------------------------------------------------- ADMIN
 export function refreshAdminBtn() {
-  const b = $('btn-admin');
-  if (b) b.hidden = !state.admin;
+  for (const id of ['btn-admin', 'btn-adm-drive']) { const b = $(id); if (b) b.hidden = !state.admin; }
 }
 const SPEEDS = [1, 2, 3, 5];
 const POWERS = [1, 2, 5, 10];
 const GIVE_N = [1, 10, 100, 1000];
-let admSel = { item: null, n: 10, bolts: 1000000 };
+let admSel = { item: null, n: 10, bolts: 1000000, secs: 300 };
+const LIVE_SECS = [[60, '1 min'], [300, '5 min'], [900, '15 min'], [3600, '1 hour']];
 export function openAdmin() {
   if (!state.admin) return;
   const o = (state.adminOpts = { ...ADMIN_DEFAULTS, ...(state.adminOpts || {}) });
@@ -431,9 +433,26 @@ export function openAdmin() {
       ${tog('god', 'God mode', 'Your car takes no damage')}
       ${tog('lowGrav', 'Moon gravity', 'Huge floaty jumps on the road')}
       ${tog('flips', 'Unlimited flips', 'Flip back over as often as you like')}
+      ${tog('magnet', 'Bolt magnet', 'Grab bolts from 10 m away')}
+      ${tog('noTraffic', 'Empty roads', 'No traffic on the road')}
+      ${tog('jump', 'Rocket jump', 'Press J while driving to launch')}
     </div>
     ${seg('speed', SPEEDS, 'Game speed')}
     ${seg('power', POWERS, 'Engine power')}
+    <h4 class="adm-h">Admin events</h4>
+    <p class="note" id="adm-live-who">${net.online ? 'Runs for everyone on your street. Races aren’t affected.' : 'You’re offline, so this runs just for you.'}</p>
+    <div id="adm-live" class="adm-live"></div>
+    <div class="adm-evs">${Object.entries(LIVE).map(([k, L]) => `<button class="adm-ev" data-live="${k}"><i>${L.icon}</i><b>${L.name}</b><small>${L.note}</small></button>`).join('')}</div>
+    <div class="adm-row"><span class="adm-lbl">Lasts</span><select id="adm-secs" aria-label="How long">${LIVE_SECS.map(([v, n]) => `<option value="${v}" ${v === admSel.secs ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <h4 class="adm-h">Announce</h4>
+    <div class="adm-row">
+      <input id="adm-ann" type="text" maxlength="120" placeholder="${net.online ? 'A message for everyone on your street' : 'Go online to announce'}" aria-label="Announcement" ${net.online ? '' : 'disabled'}>
+      <button class="btn primary" data-act="ann" ${net.online ? '' : 'disabled'}>Announce</button>
+    </div>
+    <h4 class="adm-h">Road events</h4>
+    ${seg('evRate', [1, 2, 4], 'How often')}
+    <div class="adm-evs road">${Object.entries(ROAD_EVENTS).map(([k, E]) => `<button class="adm-ev" data-road="${k}"><i>${E.icon}</i><b>${E.name}</b></button>`).join('')}</div>
+    <p class="note">Starts that event on the road ahead (starts a drive if you’re in the garage).</p>
     <h4 class="adm-h">Bolts</h4>
     <div class="adm-row">
       <input id="adm-bolts" type="number" min="0" step="1" value="${admSel.bolts}" aria-label="Amount of bolts">
@@ -451,7 +470,8 @@ export function openAdmin() {
     </div>
     <div class="adm-acts">
       <button class="btn" data-act="parts">+10 of every part</button>
-      <button class="btn" data-act="restock">Restock shop</button>
+      <button class="btn" data-act="restock">Restock my shop</button>
+      <button class="btn" data-act="restockall" ${net.online ? '' : 'disabled title="Go online to restock everyone"'}>🛒 Restock everyone’s shop</button>
     </div>
     <h4 class="adm-h">Drive</h4>
     <div class="adm-row">
@@ -484,6 +504,7 @@ export function openAdmin() {
   bd.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.act;
     if (a === 'restock') { restockNow(); done('Shop restocked'); }
+    else if (a === 'restockall') { restockNow(); commit(); net.send({ t: 'rst' }); sfx('click'); }
     else if (a === 'm') { state.bolts += 1e6; done('+1,000,000 bolts'); }
     else if (a === 'b') { state.bolts += 1e9; done('+1,000,000,000 bolts'); }
     else if (a === 'addb') { const v = amount(); state.bolts += v; done(`+${fmt(v)} bolts`); }
@@ -492,9 +513,36 @@ export function openAdmin() {
     else if (a === 'parts') { for (const id of Object.keys(ITEMS)) addItem(id, 10); done('+10 of every part'); }
     else if (a === 'zone') { const z = +$('adm-zone').value || 0; closeModal(); if (hooks.driveAt) hooks.driveAt(z); }
     else if (a === 'lock') { state.admin = false; commit(); refreshAdminBtn(); closeModal(); toast('Admin locked. Type the code again to unlock.'); }
+    else if (a === 'ann') {
+      const t = $('adm-ann').value.trim();
+      if (!t) { toast('Type a message first'); return; }
+      net.send({ t: 'ann', text: t }); $('adm-ann').value = ''; toast('Announced to the street', true); sfx('click');
+    }
   }));
+  $('adm-secs').addEventListener('change', (e) => { admSel.secs = +e.target.value; });
+  bd.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('click', () => {
+    const who = startLive(b.dataset.live, admSel.secs);
+    toast(`${LIVE[b.dataset.live].name} started ${who === 'street' ? 'for the whole street' : 'for you'}`, true);
+  }));
+  bd.querySelectorAll('[data-road]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.road;
+    closeModal();
+    if (hooks.roadEvent) hooks.roadEvent(k);
+  }));
+  renderAdminLive();
   renderAdminPlayers();
 }
+// what's running right now, with a stop button
+function renderAdminLive() {
+  const el = $('adm-live');
+  if (!el) return;
+  const c = liveInfo();
+  el.innerHTML = c ? `<span>${LIVE[c.kind].icon} <b>${LIVE[c.kind].name}</b> is on · ${Math.ceil((c.end - Date.now()) / 60000)} min left · by ${esc(c.by)}</span><button class="btn" data-act2="stop">Stop it</button>` : '<span>No event running.</span>';
+  const st = el.querySelector('[data-act2="stop"]');
+  if (st) st.addEventListener('click', () => { startLive(null); sfx('click'); });
+  document.querySelectorAll('[data-live]').forEach((b) => b.classList.toggle('on', !!c && b.dataset.live === c.kind));
+}
+onLive(renderAdminLive);
 // the Players section: send bolts or the chosen part to anyone on Garage Row
 function renderAdminPlayers() {
   const el = $('adm-players');
@@ -516,6 +564,15 @@ net.on('join', renderAdminPlayers);
 net.on('leave', renderAdminPlayers);
 net.on('status', renderAdminPlayers);
 net.on('giftok', (m) => toast(`Sent ${m.bolts ? `${fmt(m.bolts)} bolts` : `${m.n} × ${ITEMS[m.item] ? ITEMS[m.item].name : m.item}`} to ${m.to}`, true));
+net.on('rstok', (m) => toast(`Restocked the shop for ${m.count ? `you and ${m.count} other${m.count > 1 ? 's' : ''}` : 'you (nobody else is on the street)'}`, true));
+// an admin restocked everyone's shop: every crate back to full, restock timer reset
+net.on('rst', (m) => {
+  restockNow();
+  commit();
+  if (openModal && $('restock')) renderShop();
+  showAnnounce('🛒 SHOP RESTOCKED!', `${m.from} filled every crate back up`);
+  sfx('buy');
+});
 // receiving a gift from an admin
 net.on('gift', (m) => {
   const got = [];

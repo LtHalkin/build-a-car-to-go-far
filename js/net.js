@@ -182,6 +182,7 @@ function handle(m) {
       net.players.clear();
       for (const p of m.players) net.players.set(p.id, { ...p, sAt: performance.now() });
       net.race = m.race;
+      net.aev = m.aev || null;
       lastBuild = JSON.stringify(state.build);
       setStatus('online');
       net.admin = false;
@@ -211,6 +212,10 @@ function handle(m) {
     case 'adminok': net.admin = true; net.emit('adminok'); break;
     case 'gift': net.emit('gift', m); break;
     case 'giftok': net.emit('giftok', m); break;
+    case 'aev': net.emit('aev', m.ev); break;
+    case 'ann': net.emit('ann', m); break;
+    case 'rst': net.emit('rst', m); break;
+    case 'rstok': net.emit('rstok', m); break;
     case 'kicked': net.emit('sys', m.reason + '. This tab stopped saving online.'); passive = true; break;
   }
 }

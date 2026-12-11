@@ -94,6 +94,12 @@ function boot() {
     rotate: () => garage.rotate(),
     clear: () => garage.clearAll(),
     driveAt: (z) => { startDrive(); if (mode === 'drive' && z > 0) drive.warpTo(z); },
+    // admin: start a road event now, starting a drive first if we're in the garage
+    roadEvent: (k) => {
+      if (mode === 'drive' && drive.race) { ui.toast('Road events are off during races'); return; }
+      if (mode !== 'drive' || drive.ended) startDrive();
+      if (mode === 'drive') drive.events.trigger(k);
+    },
   });
 
   function renderRaceRes() {
@@ -156,6 +162,7 @@ function boot() {
 
   $('btn-drive').addEventListener('click', () => { sfx('click'); startDrive(); });
   $('btn-return').addEventListener('click', () => drive.finish('Ended the run'));
+  $('btn-adm-drive').addEventListener('click', () => { sfx('click'); ui.openAdmin(); });
   const muteBtn = $('btn-mute');
   muteBtn.classList.toggle('off', state.muted);
   muteBtn.addEventListener('click', () => {
