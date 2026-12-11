@@ -1,6 +1,7 @@
+import { saveKey } from './account.js';
 import { ITEMS, CRATES, RESTOCK_MS, KG_PER_UNIT, RARITIES, RARITY_INDEX, engineId } from './data.js';
 
-const KEY = 'buildcar.save.v1';
+const KEY = saveKey();
 export const GRID = { minX: -8, maxX: 8, minY: 0, maxY: 7, minZ: -11, maxZ: 11 };
 
 function starterBuild() {
@@ -30,6 +31,7 @@ function fresh() {
     discovered: {},
     totalDist: 0,
     redeemed: {},
+    changedAt: 0,
   };
 }
 
@@ -64,16 +66,24 @@ export function save() {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {}
 }
+// commit = a real change to the game: stamp it, save it, and tell listeners (the cloud save listens too)
+export const commitHooks = new Set();
 export function commit() {
+  state.changedAt = Date.now();
   save();
   emit();
+  for (const f of commitHooks) f();
 }
 
 // ---------- admin panel (unlocked with a code, saved with the game)
 const ADMIN_CODE = 'alan';
 export const ADMIN_DEFAULTS = { noTimers: true, instantCrates: true, speed: 1, power: 1, infFuel: false, god: false };
-export const adminOn = (k) => !!(state.admin && state.adminOpts && state.adminOpts[k]);
-export const adminNum = (k) => (state.admin && state.adminOpts && +state.adminOpts[k]) || 1;
+// during online races the driving cheats are off so everyone races fair
+export const runtime = { racing: false };
+const RACE_OFF = new Set(['infFuel', 'god', 'power', 'speed']);
+const raceOff = (k) => runtime.racing && RACE_OFF.has(k);
+export const adminOn = (k) => !raceOff(k) && !!(state.admin && state.adminOpts && state.adminOpts[k]);
+export const adminNum = (k) => (raceOff(k) ? 1 : (state.admin && state.adminOpts && +state.adminOpts[k]) || 1);
 export const gameSpeed = () => adminNum('speed');
 
 // ---------- redeem codes (each one works once per save)

@@ -325,7 +325,7 @@ export function openMerge() {
 }
 
 // ---------------------------------------------------------------- RESULTS / HELP / OFFLINE
-export function showResults(r, { newBest, onGarage, onAgain }) {
+export function showResults(r, { newBest, onGarage, onAgain, race, onShown }) {
   const bd = modal(`<div class="results">
     <div class="reason">${esc(r.reason)}</div>
     <div class="big">${fmt(r.distance)} m</div>
@@ -333,13 +333,16 @@ export function showResults(r, { newBest, onGarage, onAgain }) {
     <div class="earned"><i class="bolt-ico"></i>Earned <b>${fmt(r.earned)}</b></div>
     ${r.bonus ? `<div class="bonus-row"><span>Distance <b>${fmt(r.earned - r.bonus)}</b></span><span>Pickups <b>${fmt(r.bolts * 10)}</b></span>${r.found && r.found.length ? `<span>Discoveries <b>${fmt(r.bonus - r.bolts * 10)}</b></span>` : ''}</div>` : ''}
     ${r.found && r.found.length ? `<div class="found">★ ${r.found.map(esc).join(' · ')}</div>` : ''}
+    ${race ? '<div class="race-res" id="race-res"></div>' : ''}
     <div class="sub"><span>Top speed <b>${fmt(r.maxSpeed * 3.6)} km/h</b></span><span>Longest jump <b>${r.bestAir.toFixed(1)}s</b></span></div>
     <div class="btns"><button class="btn" id="res-garage">Back to garage</button><button class="btn primary" id="res-again">Drive again</button></div>
   </div>`, { cls: 'small', dismiss: false });
   void bd;
   $('res-garage').addEventListener('click', () => { closeModal(); onGarage(); });
   $('res-again').addEventListener('click', () => { closeModal(); onAgain(); });
+  if (race) $('res-again').textContent = 'Drive solo';
   sfx('coin');
+  if (onShown) onShown();
 }
 
 export function openHelp() {
@@ -354,7 +357,7 @@ export function openHelp() {
       <li><b>Upgrade.</b> Buy frames, wheels, fuel and boosters in the Shop. Engines come from crates; merge three of a kind into a rarer, stronger one.</li>
       <li>Your garage crew earns bolts while you’re away, based on your best distance (${fmt(offlineRate())} / hour right now).</li>
     </ol>
-    <p class="note">Progress saves in this browser. <button class="btn" id="reset-save" style="padding:4px 10px;margin-left:6px">Reset save</button></p>
+    <p class="note">Progress saves in this browser, or online if you make an account in ⚙ Settings. Walk out of your gate onto <b>Garage Row</b> to meet other players, press <kbd>T</kbd> to chat, and start a race at the race flag. <button class="btn" id="reset-save" style="padding:4px 10px;margin-left:6px">Reset save</button></p>
   </div>`, { cls: 'small' });
   $('reset-save').addEventListener('click', () => { if (confirm('Erase all progress and start over?')) resetSave(); });
 }
@@ -536,3 +539,5 @@ export function renderStats(spec) {
     ${spec.warnings.length ? `<div class="warn">${spec.warnings.map((w) => `<div>${esc(w)}</div>`).join('')}</div>` : '<div class="ok">Ready to roll</div>'}
     ${state.best ? `<div class="offline">Crew earns ${fmt(offlineRate())} bolts/hour while you’re away</div>` : ''}`;
 }
+
+export { modal, head, fmt, esc };

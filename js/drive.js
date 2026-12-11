@@ -5,6 +5,7 @@ import { World } from './world.js';
 import { heightAt, startPose, WATER, CELL, nodeInfo, LANDMARKS, roadNear, biomeAt, cameraBoxesNear, zoneAt } from './terrain.js';
 import { Vehicle } from './physics.js';
 import { adminOn, adminNum } from './state.js';
+import { RaceSession } from './race.js';
 import { Minimap } from './minimap.js';
 import { engineStart, engineUpdate, engineStop, skidUpdate, sfx } from './audio.js';
 
@@ -169,7 +170,7 @@ export class DriveMode {
 
   bindInput() {
     window.addEventListener('keydown', (e) => {
-      if (!this.active) return;
+      if (!this.active || e.target.tagName === 'INPUT') return;
       this.keys.add(e.code);
       if (e.code === 'KeyR') this.tryRightUp();
       if (e.code === 'KeyC') this.cycleCam();
@@ -248,8 +249,9 @@ export class DriveMode {
     return car;
   }
 
-  start(spec) {
+  start(spec, opts = {}) {
     this.spec = spec;
+    if (this.race) { this.race.dispose(); this.race = null; }
     if (this.car) this.scene.remove(this.car);
     this.car = this.buildCarMesh(spec);
     this.scene.add(this.car);
@@ -295,7 +297,8 @@ export class DriveMode {
     $('hud-boost-wrap').hidden = !(spec.thrust > 0);
     $('hud-flip').textContent = `R flip (${this.flipsLeft})`;
     $('hud-zone').className = 'hud-zone';
-    this.message('GO!', 1.2);
+    if (opts.race) this.race = new RaceSession(this, opts.race);
+    else this.message('GO!', 1.2);
     engineStart();
   }
   discovered() { return (this.hooks.getDiscovered && this.hooks.getDiscovered()) || {}; }
@@ -350,7 +353,8 @@ export class DriveMode {
     this.active = false;
     engineStop();
     const distance = Math.max(0, Math.floor(this.distance));
-    this.hooks.onRunEnd({ distance, earned: earningsFor(distance) + this.bonus, bonus: this.bonus, bolts: this.boltsGot, found: this.found, reason, maxSpeed: this.maxSpeed, bestAir: this.bestAir });
+    if (this.race) this.race.end();
+    this.hooks.onRunEnd({ race: this.race, distance, earned: earningsFor(distance) + this.bonus, bonus: this.bonus, bolts: this.boltsGot, found: this.found, reason, maxSpeed: this.maxSpeed, bestAir: this.bestAir });
   }
 
   // pickups, gas stations, discoveries, town banners
@@ -403,6 +407,7 @@ export class DriveMode {
     if (!this.vehicle) return;
     this._dt = dt;
     if (this.active) this.readInput();
+    if (this.race && !this.ended) this.race.control(this.input);
     const veh = this.vehicle;
     if (!this.ended) {
       this.acc += Math.min(dt, 1);
@@ -431,6 +436,8 @@ export class DriveMode {
         if (veh.lastHit && veh.lastHit.kind === 'traffic' && !this._honk) { this._honk = true; this.message('WATCH THE TRAFFIC!', 1, 'bad'); setTimeout(() => (this._honk = false), 2000); }
       }
       this.checkWorld(dt);
+      if (this.race) this.race.update(dt);
+      if (this.ended) return;
       // end conditions
       if (veh.health <= 0) { this.message('WRECKED!', 2, 'bad'); this.finish('Wrecked'); }
       const up = veh.upVec(new THREE.Vector3());
@@ -452,6 +459,7 @@ export class DriveMode {
       skidUpdate(veh.grounded && sp > 3 ? veh.slip : 0);
       this.effects(dt);
     }
+    else if (this.race) this.race.update(dt); // keep the other racers moving behind the results
     this.dust.update(dt);
     this.sparks.update(dt);
     this.skids.flush();
@@ -601,6 +609,7 @@ export class DriveMode {
 
   exit() {
     this.active = false;
+    if (this.race) { this.race.dispose(); this.race = null; }
     engineStop();
   }
 

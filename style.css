@@ -454,3 +454,97 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .adm-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .adm-foot { display: flex; justify-content: space-between; gap: 10px; }
 @media (max-width: 640px), (max-height: 560px) { .admin-btn span { display: none; } .admin-btn { padding: 7px 10px; } .adm-grid { grid-template-columns: 1fr; } }
+
+/* ---------- account & settings */
+.acct-btn { padding: 10px 14px; font-size: 15px; max-width: 170px; }
+.acct-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings { padding: 6px 20px 20px; display: flex; flex-direction: column; gap: 10px; max-height: 78vh; overflow: auto; }
+.settings h4 { margin: 10px 0 0; font-family: Bungee, sans-serif; font-weight: 400; color: var(--orange); font-size: 14px; }
+.settings p { margin: 0; color: var(--muted); font-weight: 600; font-size: 14px; }
+.settings p.warn { color: #ffb4ae; }
+.settings .tabs { padding: 0; }
+.acct-form { display: flex; flex-direction: column; gap: 8px; }
+.acct-form input[type=password], .acct-form input:not([type]) { background: var(--ink2); border: 2px solid var(--line); border-radius: 12px; padding: 11px 13px; color: var(--cream); font: 700 16px Rubik, sans-serif; outline: none; }
+.acct-form input:focus { border-color: var(--orange); }
+.acct-form .keep { display: flex; gap: 8px; align-items: center; color: var(--muted); font-weight: 600; font-size: 13px; }
+.acct-form .keep[hidden] { display: none; }
+.acct-form .keep input { width: 18px; height: 18px; accent-color: var(--orange); }
+.acct-form .code-msg { font-size: 14px; min-height: 20px; }
+.acct-card { display: flex; align-items: center; gap: 12px; background: var(--ink2); border-radius: 14px; padding: 12px; }
+.acct-card .acct-ico { font-size: 26px; }
+.acct-card b { display: block; font-size: 17px; }
+.acct-card small { color: var(--muted); font-weight: 600; }
+.acct-card .grow, .op-head .grow, .prow .grow { flex: 1; }
+.net-line { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 700; font-size: 13px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #6a6f7a; flex: none; display: inline-block; }
+.dot.online, [data-status="online"] .dot { background: #4cd07a; box-shadow: 0 0 8px #4cd07a; }
+.dot.connecting, [data-status="connecting"] .dot { background: #f0c040; }
+.dot.down, [data-status="down"] .dot, .dot.kicked, [data-status="kicked"] .dot { background: #e0574a; }
+
+/* ---------- online panel: status, players, races and chat */
+.online-panel { position: fixed; right: 12px; bottom: 12px; width: 300px; z-index: 6; background: rgba(27, 31, 42, .9); border-radius: 14px; box-shadow: 0 4px 0 #000; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(4px); }
+.online-panel[hidden] { display: none; }
+.op-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; font-weight: 800; font-size: 13px; }
+.op-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-btn { background: var(--ink2); border-radius: 8px; padding: 5px 8px; font-weight: 800; font-size: 12px; color: var(--cream); }
+.op-btn[hidden] { display: none; }
+.op-btn.race { background: var(--orange); color: var(--ink); }
+.chat-log { max-height: 150px; min-height: 40px; overflow-y: auto; padding: 0 12px 6px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 1.3; scrollbar-width: thin; }
+.chat-log .cl { word-wrap: break-word; }
+.chat-log .cl b { color: var(--orange); margin-right: 4px; }
+.chat-log .cl.mine b { color: #8ff0e2; }
+.chat-log .cl.sys { color: var(--muted); font-style: italic; font-size: 12px; }
+.chat-form { padding: 0 8px 8px; }
+.chat-form input { width: 100%; box-sizing: border-box; background: var(--ink2); border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; color: var(--cream); font: 600 14px Rubik, sans-serif; outline: none; }
+.chat-form input:focus { border-color: var(--orange); }
+.online-panel.min .chat-log, .online-panel.min .chat-form { display: none; }
+.online-panel.min #op-min { transform: rotate(180deg); }
+body.driving .online-panel { left: 12px; right: auto; top: 230px; bottom: auto; width: 270px; opacity: .55; transition: opacity .3s; }
+body.driving .online-panel.fresh, body.driving .online-panel:focus-within { opacity: 1; }
+body.driving .online-panel .chat-log { max-height: 100px; }
+body.driving .op-btn.race, body.driving #op-players { display: none; }
+.players { padding: 6px 20px 20px; display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow: auto; }
+.prow { display: flex; align-items: center; gap: 10px; background: var(--ink2); border-radius: 12px; padding: 10px 12px; }
+.prow .pdot { width: 10px; height: 10px; border-radius: 50%; background: #4cd07a; }
+.prow small { color: var(--muted); font-weight: 600; }
+.prow.me { border: 2px solid var(--orange); }
+
+/* ---------- races */
+.race-modal { padding: 6px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+.race-modal p { margin: 0; color: var(--muted); font-weight: 600; }
+.race-modal p b { color: var(--cream); }
+.race-modal h4 { margin: 6px 0 0; font-family: Bungee, sans-serif; font-weight: 400; color: var(--orange); }
+.race-modal .btns { display: flex; justify-content: flex-end; }
+.rtable { display: flex; flex-direction: column; gap: 4px; }
+.rrow { display: grid; grid-template-columns: 44px 1fr auto 80px; gap: 8px; align-items: center; background: var(--ink2); border-radius: 10px; padding: 7px 10px; font-weight: 700; font-size: 14px; }
+.rrow.me { border: 2px solid var(--orange); }
+.rrow .prize { text-align: right; color: var(--gold); display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.race-res { width: 100%; margin: 6px 0; }
+.race-res h4 { margin: 0 0 6px; font-family: Bungee, sans-serif; font-weight: 400; color: var(--orange); }
+.race-banner { position: fixed; top: 86px; left: 50%; transform: translateX(-50%); z-index: 6; background: var(--ink); border: 2px solid var(--orange); border-radius: 999px; padding: 6px 8px 6px 16px; display: flex; align-items: center; gap: 10px; box-shadow: 0 4px 0 #000; font-weight: 700; white-space: nowrap; }
+.race-banner[hidden] { display: none; }
+.race-banner span { color: var(--muted); }
+.race-banner .btn { padding: 6px 14px; }
+.race-hud { position: fixed; top: 78px; right: 12px; z-index: 6; width: 220px; background: rgba(27, 31, 42, .88); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 0 #000; font-size: 13px; }
+.race-hud[hidden] { display: none; }
+.rh-title { font-family: Bungee, sans-serif; color: var(--orange); margin-bottom: 6px; }
+.rh-bar { height: 6px; background: var(--ink2); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
+.rh-bar i { display: block; height: 100%; background: var(--orange); }
+.race-hud .hr { display: grid; grid-template-columns: 20px 1fr auto; gap: 6px; padding: 2px 0; font-weight: 700; }
+.race-hud .hr.me { color: #8ff0e2; }
+.race-hud .hr.out { opacity: .5; }
+.hud-msg.count { font-size: 96px; }
+
+@media (max-width: 640px), (max-height: 560px) {
+  .acct-btn span { display: none; }
+  .acct-btn { padding: 7px 10px; }
+  .online-panel { width: 230px; right: 8px; bottom: 8px; }
+  .chat-log { max-height: 80px; }
+  .race-banner { top: 62px; font-size: 13px; }
+  body.driving .online-panel { top: 150px; width: 200px; }
+  .race-hud { top: 56px; right: 8px; width: 170px; font-size: 12px; }
+}
+@media (pointer: coarse) {
+  .online-panel { bottom: auto; top: 150px; }
+  .online-panel:not(:focus-within) { opacity: .85; }
+}

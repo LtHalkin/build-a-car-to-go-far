@@ -68,6 +68,8 @@ export class Garage {
     this.ghostKey = '';
     this.active = false;
     this.colliders = [];
+    this.extraColliders = []; // neighbours' plots on Garage Row
+    this.bounds = { minX: -37, maxX: 37, minZ: -34, maxZ: 30 };
     this.partColliders = [];
     this.prompts = [];
     this.animated = [];
@@ -150,7 +152,9 @@ export class Garage {
       const a = (i / 16) * Math.PI * 2 + 0.2;
       const h = 22 + ((i * 37) % 40);
       const m = new THREE.Mesh(new THREE.CylinderGeometry(16 + (i % 3) * 9, 24 + (i % 4) * 7, h, 7), mm[i % 3]);
-      m.position.set(Math.cos(a) * (170 + (i % 3) * 30), h / 2 - 3, Math.sin(a) * (170 + (i % 3) * 30));
+      let mz = Math.sin(a) * (170 + (i % 3) * 30);
+      if (Math.abs(mz) < 110) mz = (mz < 0 ? -1 : 1) * (110 + Math.abs(mz) * 0.4); // keep Garage Row clear
+      m.position.set(Math.cos(a) * (170 + (i % 3) * 30), h / 2 - 3, mz);
       s.add(m);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(16 + (i % 3) * 9, 16 + (i % 3) * 9, 2, 7), mm[(i + 1) % 3]);
       cap.position.set(m.position.x, h - 2, m.position.z); s.add(cap);
@@ -370,6 +374,20 @@ export class Garage {
     const dash = new THREE.MeshBasicMaterial({ color: 0xfff1c0 });
     for (let i = 0; i < 26; i++) { const d = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 3), dash); d.rotation.x = -Math.PI / 2; d.position.set(0, 0.02, z + 6 + i * 10); this.scene.add(d); }
     this.prompts.push({ pos: new THREE.Vector3(0, 1.5, z), r: 6, text: 'Drive!', big: true, action: () => this.hooks.drive() });
+    // race flag: online races start here
+    const flagX = 15, flagZ = 26;
+    this.cyl(0.14, 6, mat(0x2a2d33, { metal: 0.6, rough: 0.4 }), flagX, 3, flagZ, { seg: 10 });
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.6, 8, 1), new THREE.MeshStandardMaterial({ map: ck, side: THREE.DoubleSide, roughness: 0.7 }));
+    flag.position.set(flagX + 1.35, 5.1, flagZ);
+    flag.userData.dynamic = true;
+    this.scene.add(flag);
+    const fp = flag.geometry.attributes.position, fx = Float32Array.from({ length: fp.count }, (_, k) => fp.getX(k));
+    this.animated.push((t) => { for (let k = 0; k < fp.count; k++) fp.setZ(k, Math.sin(t * 4 + fx[k] * 2.4) * 0.18 * (fx[k] + 1.3)); fp.needsUpdate = true; });
+    const kiosk = this.box(2.6, 1.2, 1.2, mat(0xd8352a, { rough: 0.5 }), flagX - 1.6, 0.6, flagZ, {});
+    kiosk.userData.dynamic = true;
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.9), new THREE.MeshStandardMaterial({ map: signTexture('RACES', 'ONLINE · 800 M', '#1b1f2a', '#ffc23a', 320, 120) }));
+    board.position.set(flagX - 1.6, 1.75, flagZ + 0.62); board.userData.dynamic = true; this.scene.add(board);
+    this.prompts.push({ pos: new THREE.Vector3(flagX - 1.6, 1.5, flagZ), r: 4, text: 'Race other players', cond: () => this.hooks.online && this.hooks.online(), action: () => this.hooks.openRace && this.hooks.openRace() });
   }
 
   buildStatsBoard() {
@@ -448,6 +466,7 @@ export class Garage {
       const a = (i / 30) * Math.PI * 2, r = 50 + (i * 17) % 50;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       if (Math.abs(x) < 9 && z > 20) continue;
+      if (z > 28 && z < 54) continue; // the street
       const h = 2 + (i % 4);
       const t = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, h, 8), cac); t.position.set(x, h / 2, z); t.castShadow = true; this.scene.add(t);
       if (i % 2) { const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, h * 0.4, 8), cac); arm.position.set(x + 0.6, h * 0.6, z); this.scene.add(arm); }
@@ -719,7 +738,7 @@ export class Garage {
     this.jumpQueued = false;
     pl.vel.y -= 26 * dt;
 
-    const all = this.colliders.concat(this.partColliders);
+    const all = this.colliders.concat(this.partColliders, this.extraColliders);
     const overlapXZ = (b, x, z) => x + R > b.minX && x - R < b.maxX && z + R > b.minZ && z - R < b.maxZ;
     const blocks = (b, y) => b.maxY > y + STEP && b.minY < y + H;
     // horizontal, axis by axis
@@ -744,13 +763,15 @@ export class Garage {
     } else if (pl.pos.y > ground + 0.05) pl.grounded = false;
     pl.height = pl.pos.y - ground;
     // keep inside the lot
-    pl.pos.x = THREE.MathUtils.clamp(pl.pos.x, -37, 37);
-    pl.pos.z = THREE.MathUtils.clamp(pl.pos.z, -34, 30);
+    const bd = this.bounds;
+    pl.pos.x = THREE.MathUtils.clamp(pl.pos.x, bd.minX, bd.maxX);
+    pl.pos.z = THREE.MathUtils.clamp(pl.pos.z, bd.minZ, bd.maxZ);
   }
 
   updatePrompts() {
     let best = null, bd = Infinity;
     for (const p of this.prompts) {
+      if (p.cond && !p.cond()) continue;
       const d = Math.hypot(p.pos.x - this.player.pos.x, p.pos.z - this.player.pos.z);
       if (d < p.r && d < bd) { bd = d; best = p; }
     }

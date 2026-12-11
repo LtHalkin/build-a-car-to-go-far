@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { ITEMS } from './data.js';
-import { state, commit, computeSpec, checkRestock, offlineEarnings, save, isNewPlayer, onChange, gameSpeed } from './state.js';
+import { state, commit, computeSpec, checkRestock, offlineEarnings, save, isNewPlayer, onChange, gameSpeed, runtime } from './state.js';
 import { initTextures } from './models.js';
 import { Garage } from './garage.js';
 import { DriveMode } from './drive.js';
 import { initAudio, setMuted, sfx } from './audio.js';
 import * as ui from './ui.js';
+import { net, preSync, initNet } from './net.js';
+import { Street } from './street.js';
+import { initOnlineUi, openRace, inspectCar, resultsTable, inRace } from './online-ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,11 +42,17 @@ function boot() {
     openShop: (tab, sel) => ui.openShop(tab, sel),
     openMerge: () => ui.openMerge(),
     drive: () => startDrive(),
+    online: () => net.online,
+    openRace: () => openRace(),
+    inspect: (p) => inspectCar(p),
   });
+  const street = new Street(garage);
   const drive = new DriveMode(renderer, {
     getDiscovered: () => state.discovered || (state.discovered = {}),
     onDiscover: (key, name) => { (state.discovered || (state.discovered = {}))[key] = name; save(); },
     onRunEnd: (r) => {
+      const race = r.race;
+      runtime.racing = false;
       const newBest = r.distance > state.best;
       state.bolts += r.earned;
       if (newBest) state.best = r.distance;
@@ -52,6 +61,8 @@ function boot() {
       commit();
       setTimeout(() => ui.showResults(r, {
         newBest,
+        race,
+        onShown: () => renderRaceRes(),
         onGarage: () => setMode('garage'),
         onAgain: () => startDrive(),
       }), 700);
@@ -79,7 +90,34 @@ function boot() {
     clear: () => garage.clearAll(),
   });
 
+  function renderRaceRes() {
+    const el = $('race-res');
+    if (!el) return;
+    const r = net.race;
+    if (r && r.state === 'done' && r.results) el.innerHTML = `<h4>Race results</h4>${resultsTable(r)}`;
+    else if (r && r.state === 'run') {
+      const waiting = r.racers.filter((x) => !x.done).length;
+      el.innerHTML = `<h4>Race</h4><p class="note">Waiting for ${waiting} racer${waiting === 1 ? '' : 's'} to finish…</p>`;
+    } else el.innerHTML = '';
+  }
+
+  // an online race just went live and I'm in it: off to the start line
+  let raceStarted = '';
+  function startRace(r) {
+    if (raceStarted === r.id) return;
+    raceStarted = r.id;
+    const sp = computeSpec(state.build);
+    if (!sp.canDrive) { ui.toast('Your car can’t drive, so you sat this race out'); net.send({ t: 'rl' }); return; }
+    if (mode === 'drive' && drive.active && !drive.ended) drive.finish('Left for the race');
+    runtime.racing = true;
+    spec = sp; lastSpec = sp;
+    setMode('drive');
+    drive.start(sp, { race: r });
+  }
+
   function startDrive() {
+    if (net.race && net.race.state === 'lobby' && inRace(net.race)) net.send({ t: 'rl' });
+    runtime.racing = false;
     spec = computeSpec(state.build);
     if (!spec.canDrive) {
       ui.toast(spec.warnings[0] || 'This car can’t drive yet');
@@ -95,6 +133,8 @@ function boot() {
 
   function setMode(m) {
     mode = m;
+    net.send({ t: 'mode', m });
+    document.body.classList.toggle('driving', m === 'drive');
     ui.closeModal();
     $('garage-ui').hidden = m !== 'garage';
     $('drive-ui').hidden = m !== 'drive';
@@ -118,6 +158,18 @@ function boot() {
     muteBtn.classList.toggle('off', state.muted);
     commit();
   });
+
+  initOnlineUi({
+    mode: () => mode,
+    visit: (id) => street.visit(id),
+    startRace,
+    renderRaceRes,
+    onOffline: (on) => street.setOnline(!on && net.online),
+    onChatFocus: () => { garage.keys.clear(); drive.keys.clear(); },
+  });
+  net.on('status', (st) => street.setOnline(st === 'online'));
+  net.on('race', () => renderRaceRes());
+  net.on('welcome', () => { if (mode === 'drive') net.send({ t: 'mode', m: 'drive' }); });
 
   window.addEventListener('keydown', (e) => {
     if (mode !== 'garage' || e.target.tagName === 'INPUT') return;
@@ -206,6 +258,7 @@ function boot() {
     const dt = Math.min(clock.getDelta(), 0.1) * gameSpeed();
     if (mode === 'garage') {
       for (let t = dt; t > 1e-6; t -= 0.1) garage.update(Math.min(t, 0.1)); // admin speed-up stays stable
+      street.update(dt);
       renderer.render(garage.scene, garage.camera);
       updatePrompt();
     } else {
@@ -218,10 +271,13 @@ function boot() {
   setTimeout(() => $('loading').classList.add('gone'), 150);
   void lastSpec;
   // debug / test hook
-  window.__buildcar = { state, garage, drive, startDrive, setMode, computeSpec };
+  window.__buildcar = { state, garage, drive, startDrive, setMode, computeSpec, net, street };
+  initNet();
 }
 
 let booted = false;
-const go = () => { if (!booted) { booted = true; boot(); } };
+// first make sure this device has the newest copy of the account's save, then start
+const synced = Promise.race([preSync(), new Promise((r) => setTimeout(r, 5000))]);
+const go = () => synced.then(() => { if (!booted) { booted = true; boot(); } });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(go, go);
 setTimeout(go, 1500);

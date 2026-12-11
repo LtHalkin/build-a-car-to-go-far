@@ -31,6 +31,7 @@
         <button class="pill codes-btn" id="btn-codes" title="Redeem a code">🎁<span>Codes</span></button>
         <button class="pill icon-btn" id="btn-help" title="How to play">?</button>
         <button class="pill icon-btn" id="btn-mute" title="Sound">♪</button>
+        <button class="pill acct-btn" id="btn-settings" title="Settings &amp; account">⚙<span id="acct-label">Guest</span></button>
       </div>
       <button class="btn-drive" id="btn-drive">DRIVE <span>▶</span></button>
     </header>
@@ -107,6 +108,20 @@
       </div>
     </div>
   </div>
+
+  <!-- ===================== ONLINE ===================== -->
+  <div id="online" class="online-panel" hidden>
+    <div class="op-head">
+      <span class="dot"></span><span id="op-status" class="op-status"></span>
+      <button id="op-players" class="op-btn" title="Players on Garage Row">👥 <b id="op-n">0</b></button>
+      <button id="op-race" class="op-btn race" title="Races">🏁 Race</button>
+      <button id="op-min" class="op-btn" title="Hide chat">▾</button>
+    </div>
+    <div class="chat-log" id="chat-log"></div>
+    <form id="chat-form" class="chat-form" autocomplete="off"><input id="chat-input" maxlength="120" placeholder="Press T to chat" enterkeyhint="send"></form>
+  </div>
+  <div id="race-banner" class="race-banner" hidden></div>
+  <div id="race-hud" class="race-hud" hidden></div>
 
   <div id="modal-root"></div>
   <div id="toasts"></div>
