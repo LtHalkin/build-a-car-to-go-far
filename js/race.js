@@ -170,7 +170,7 @@ function finishArch(x0, z) {
   const red = new THREE.MeshLambertMaterial({ color: 0xd8352a });
   for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 7.5, 12), red); p.position.set(s * w / 2, 3.75, 0); p.castShadow = true; g.add(p); }
   const ban = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 96 / 512 * 1.4), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
-  ban.position.y = 7.2; g.add(ban);
+  ban.position.y = 7.2; ban.rotation.y = Math.PI; g.add(ban); // faces the oncoming racers
   // chequered line on the road
   const lc = document.createElement('canvas'); lc.width = 256; lc.height = 16;
   const lt = lc.getContext('2d');
