@@ -9,6 +9,9 @@ const LOBBY_MS = 20_000;
 const GO_DELAY = 8_000; // time for everyone to load the road before the lights go green
 const RACE_MAX_MS = 240_000;
 const ADMIN_CODE = 'alan';
+// Bump when the room code changes: a room with people in it keeps running the old code until it
+// empties, so new connections go to fresh rooms that run the new code.
+const ROOM_VERSION = 3;
 const PBKDF2_ITER = 100_000;
 const SESSION_DAYS = 120;
 
@@ -82,7 +85,7 @@ async function handle(req, env) {
         const room = /^hub-\d{1,2}$/.test(url.searchParams.get('room') || '') ? url.searchParams.get('room') : 'hub-1';
         const h = new Headers(req.headers);
         h.set('X-Buildcar-User', who ? who.name : '');
-        return env.ROOM.get(env.ROOM.idFromName(room)).fetch(new Request(req.url, { headers: h }));
+        return env.ROOM.get(env.ROOM.idFromName(`${room}@${ROOM_VERSION}`)).fetch(new Request(req.url, { headers: h }));
       }
     } catch (e) {
       return json({ error: e.status ? e.message : 'Server error' }, e.status || 500);
