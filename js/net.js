@@ -126,7 +126,9 @@ export async function preSync() {
 }
 
 // ---------------------------------------------------------------- live connection
-let ws = null, retry = 0, retryT = null, wanted = false, room = 1;
+// ?room=N in the page address joins that street (handy for a private session with friends)
+const roomParam = Math.floor(+new URLSearchParams(location.search).get('room'));
+let ws = null, retry = 0, retryT = null, wanted = false, room = roomParam >= 1 && roomParam <= 99 ? roomParam : 1;
 export function connect() {
   wanted = true;
   if (getSettings().offline) { setStatus('offline'); return; }
@@ -147,7 +149,7 @@ export function connect() {
     net.me = null; net.players.clear(); net.race = null;
     net.emit('reset');
     if (had && e.code !== 4001) net.emit('sys', 'Lost the connection to Garage Row. Reconnecting…');
-    if (e.code === 4000 && room < 30) { room++; connect(); return; } // that street is full: try the next
+    if (e.code === 4000 && room < 99) { room++; connect(); return; } // that street is full: try the next
     if (e.code === 4001) { passive = true; wanted = false; setStatus('kicked'); return; }
     if (wanted) scheduleRetry(); else setStatus(getSettings().offline ? 'offline' : 'off');
   };
