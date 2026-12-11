@@ -283,6 +283,7 @@ export class DriveMode {
     this.vehicle = new Vehicle(spec, start, pose.yaw);
     this.vehicle.infFuel = adminOn('infFuel');
     this.vehicle.god = adminOn('god');
+    if (adminOn('lowGrav')) this.vehicle.grav = 0.3;
     this.vehicle.P *= adminNum('power');
     this.world.reset();
     this.world.update(sx, sz, 0, this.discovered());
@@ -323,6 +324,19 @@ export class DriveMode {
   }
   discovered() { return (this.hooks.getDiscovered && this.hooks.getDiscovered()) || {}; }
 
+  // admin: jump ahead to the road at a given distance north of the start
+  warpTo(dist) {
+    const z = this.startZ + Math.max(0, dist) + 25;
+    let q = roadNear(this.vehicle.p.x, z, 400);
+    for (let i = 0; i < 3 && q.edge; i++) q = roadNear(q.edge.xs[q.k], z, 80);
+    if (!q.edge) return;
+    const e = q.edge, k = Math.min(q.k, e.n - 2);
+    let yaw = Math.atan2(e.xs[k + 1] - e.xs[k], e.zs[k + 1] - e.zs[k]);
+    if (Math.cos(yaw) < 0) yaw += Math.PI; // always face on up the road
+    this.teleport(e.xs[k], e.zs[k], yaw);
+    this.world.update(e.xs[k], e.zs[k], 0, this.discovered());
+  }
+
   // used by tests / debugging: drop the car at a spot facing a direction
   teleport(x, z, yaw = 0) {
     const v = this.vehicle;
@@ -337,8 +351,8 @@ export class DriveMode {
     if (!this.vehicle || this.ended) return;
     const up = this.vehicle.upVec(new THREE.Vector3());
     if (up.y > 0.6 && this.vehicle.grounded) return;
-    if (this.flipsLeft <= 0) { this.message('No flips left', 1); return; }
-    this.flipsLeft--;
+    if (this.flipsLeft <= 0 && !adminOn('flips')) { this.message('No flips left', 1); return; }
+    if (!adminOn('flips')) this.flipsLeft--;
     $('hud-flip').textContent = `R flip (${this.flipsLeft})`;
     this.vehicle.rightUp();
     this.lastXZ = [this.vehicle.p.x, this.vehicle.p.z];

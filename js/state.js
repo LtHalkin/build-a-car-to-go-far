@@ -76,11 +76,11 @@ export function commit() {
 }
 
 // ---------- admin panel (unlocked with a code, saved with the game)
-const ADMIN_CODE = 'alan';
+export const ADMIN_CODE = 'alan';
 export const ADMIN_DEFAULTS = { noTimers: true, instantCrates: true, speed: 1, power: 1, infFuel: false, god: false };
 // during online races the driving cheats are off so everyone races fair
 export const runtime = { racing: false };
-const RACE_OFF = new Set(['infFuel', 'god', 'power', 'speed']);
+const RACE_OFF = new Set(['infFuel', 'god', 'power', 'speed', 'lowGrav', 'flips']);
 const raceOff = (k) => runtime.racing && RACE_OFF.has(k);
 export const adminOn = (k) => !raceOff(k) && !!(state.admin && state.adminOpts && state.adminOpts[k]);
 export const adminNum = (k) => (raceOff(k) ? 1 : (state.admin && state.adminOpts && +state.adminOpts[k]) || 1);

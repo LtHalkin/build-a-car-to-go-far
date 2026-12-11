@@ -45,6 +45,7 @@ export class Vehicle {
     this.gear = 1; this.rpm = 900;
     this.scrape = 0; this.scrapePos = V();
     this.submerged = 0;
+    this.grav = 1; // admin moon gravity lowers this
     this.hitTraffic = false;
     let br = 1;
     for (const c of spec.cells) br = Math.max(br, Math.hypot(c.x, c.y, c.z) + 0.6);
@@ -68,7 +69,7 @@ export class Vehicle {
 
   step(dt, input) {
     const { spec } = this;
-    this.F.set(0, -this.m * G, 0);
+    this.F.set(0, -this.m * G * this.grav, 0);
     this.T.set(0, 0, 0);
     const up = this.upVec(tmp.up);
     const fwdBody = this.forward(tmp.fwd);

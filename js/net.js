@@ -1,6 +1,6 @@
 // Online play: accounts, cloud saves and the live connection to Garage Row.
 // Everything here fails soft: if the server can't be reached the game just plays offline.
-import { state, commitHooks } from './state.js';
+import { state, commitHooks, ADMIN_CODE } from './state.js';
 import { getAuth, setAuth, getSettings, setSettings, keyFor, BASE_KEY } from './account.js';
 
 const base = () => localStorage.getItem('buildcar.server') || '';
@@ -182,6 +182,8 @@ function handle(m) {
       net.race = m.race;
       lastBuild = JSON.stringify(state.build);
       setStatus('online');
+      net.admin = false;
+      if (state.admin) net.send({ t: 'admin', code: ADMIN_CODE });
       net.emit('welcome', net.me);
       net.emit('race', net.race);
       break;
@@ -204,6 +206,9 @@ function handle(m) {
     case 'sys': net.emit('sys', m.text); break;
     case 'race': net.race = m.race; net.emit('race', m.race); break;
     case 'rp': net.emit('rp', m); break;
+    case 'adminok': net.admin = true; net.emit('adminok'); break;
+    case 'gift': net.emit('gift', m); break;
+    case 'giftok': net.emit('giftok', m); break;
     case 'kicked': net.emit('sys', m.reason + '. This tab stopped saving online.'); passive = true; break;
   }
 }

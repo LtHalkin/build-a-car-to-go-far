@@ -8,6 +8,7 @@ const RACE_LEN = 800; // metres
 const LOBBY_MS = 20_000;
 const GO_DELAY = 8_000; // time for everyone to load the road before the lights go green
 const RACE_MAX_MS = 240_000;
+const ADMIN_CODE = 'alan';
 const PBKDF2_ITER = 100_000;
 const SESSION_DAYS = 120;
 
@@ -286,6 +287,24 @@ export class Room extends DurableObject {
         p.chat.push(now);
         text = cleanChat(text);
         this.all({ t: 'chat', id: p.id, name: p.name, text, at: now });
+        break;
+      }
+      case 'admin': // the same code that unlocks the in-game admin panel
+        if (String(m.code || '').toLowerCase() === ADMIN_CODE) { p.admin = true; this.send(p, { t: 'adminok' }); }
+        break;
+      case 'gift': { // admins hand out bolts and parts to one player or everyone
+        if (!p.admin) { this.send(p, { t: 'sys', text: 'Only admins can send gifts.' }); return; }
+        p.gifts = (p.gifts || []).filter((t) => now - t < 10_000);
+        if (p.gifts.length >= 20) { this.send(p, { t: 'sys', text: 'Too many gifts at once: wait a few seconds.' }); return; }
+        p.gifts.push(now);
+        const bolts = Math.max(0, Math.min(1e12, Math.floor(+m.bolts || 0)));
+        const item = typeof m.item === 'string' && /^[a-z0-9_]{1,40}$/.test(m.item) ? m.item : null;
+        const n = item ? Math.max(1, Math.min(1000, Math.floor(+m.n || 1))) : 0;
+        if (!bolts && !item) return;
+        const targets = m.to === 'all' ? [...this.players.values()].filter((q) => q !== p) : [this.players.get(+m.to)].filter(Boolean);
+        if (!targets.length) { this.send(p, { t: 'sys', text: 'Nobody to send that to.' }); return; }
+        for (const q of targets) this.send(q, { t: 'gift', from: p.name, bolts, item, n });
+        this.send(p, { t: 'giftok', count: targets.length, to: m.to === 'all' ? 'everyone' : targets[0].name, bolts, item, n });
         break;
       }
       case 'rj': this.raceJoin(p); break;

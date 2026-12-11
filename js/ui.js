@@ -1,9 +1,11 @@
 import { ITEMS, CRATES, SHOP_TABS, RARITIES, RARITY_INDEX, PAINTS, ENGINE_TYPES, rollCrate } from './data.js';
-import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave, redeemCode, adminOn, ADMIN_DEFAULTS, restockNow, save } from './state.js';
+import { state, count, addItem, removeItem, spend, commit, checkRestock, nextRarity, offlineRate, resetSave, redeemCode, adminOn, ADMIN_DEFAULTS, ADMIN_CODE, restockNow, save } from './state.js';
 import * as THREE from 'three';
 import { partIcon, makePart } from './models.js';
 import { crateIcon, makeCrate, Stage } from './crates.js';
 import { sfx } from './audio.js';
+import { net } from './net.js';
+import { ZONES, zoneAt } from './terrain.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.floor(n).toLocaleString('en-US');
@@ -380,6 +382,7 @@ export function openCodes() {
     msg.className = 'code-msg ' + (r.ok ? 'good' : 'bad');
     if (r.ok && r.admin) {
       sfx('legendary');
+      net.send({ t: 'admin', code: ADMIN_CODE });
       refreshAdminBtn();
       openAdmin();
       return;
@@ -403,31 +406,66 @@ export function refreshAdminBtn() {
 }
 const SPEEDS = [1, 2, 3, 5];
 const POWERS = [1, 2, 5, 10];
+const GIVE_N = [1, 10, 100, 1000];
+let admSel = { item: null, n: 10, bolts: 1000000 };
 export function openAdmin() {
   if (!state.admin) return;
   const o = (state.adminOpts = { ...ADMIN_DEFAULTS, ...(state.adminOpts || {}) });
+  if (net.online && !net.admin) net.send({ t: 'admin', code: ADMIN_CODE });
   const tog = (k, name, note) => `<button class="adm-tog ${o[k] ? 'on' : ''}" data-tog="${k}"><span class="sw"><i></i></span><span><b>${name}</b><small>${note}</small></span></button>`;
   const seg = (k, vals, name) => `<div class="adm-seg"><b>${name}</b><div>${vals.map((v) => `<button class="${o[k] === v ? 'on' : ''}" data-seg="${k}" data-v="${v}">${v}×</button>`).join('')}</div></div>`;
+  // every part, grouped like the shop
+  const groups = new Map();
+  for (const d of Object.values(ITEMS)) { if (!groups.has(d.group)) groups.set(d.group, []); groups.get(d.group).push(d); }
+  if (!admSel.item || !ITEMS[admSel.item]) admSel.item = Object.keys(ITEMS)[0];
+  const itemOpts = [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((d) => `<option value="${d.id}" ${d.id === admSel.item ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</optgroup>`).join('');
+  const zones = []; for (let i = 0; i < 12; i++) { const z = zoneAt(i ? ZONES[i - 1].end + 1 : 0); zones.push(z); }
   modal(`${head('Admin Panel', '<div class="adm-badge">ADMIN</div>')}<div class="admin">
+    <h4 class="adm-h">Cheats</h4>
     <div class="adm-grid">
       ${tog('noTimers', 'No timers', 'Shop never runs out, no restock wait')}
       ${tog('instantCrates', 'Instant crates', 'Skip the crate opening animation')}
       ${tog('infFuel', 'Infinite fuel', 'Tank and boost never empty')}
       ${tog('god', 'God mode', 'Your car takes no damage')}
+      ${tog('lowGrav', 'Moon gravity', 'Huge floaty jumps on the road')}
+      ${tog('flips', 'Unlimited flips', 'Flip back over as often as you like')}
     </div>
     ${seg('speed', SPEEDS, 'Game speed')}
     ${seg('power', POWERS, 'Engine power')}
+    <h4 class="adm-h">Bolts</h4>
+    <div class="adm-row">
+      <input id="adm-bolts" type="number" min="0" step="1" value="${admSel.bolts}" aria-label="Amount of bolts">
+      <button class="btn" data-act="addb">Add</button><button class="btn" data-act="setb">Set to</button>
+    </div>
     <div class="adm-acts">
-      <button class="btn" data-act="restock">Restock shop</button>
       <button class="btn" data-act="m">+1M bolts</button>
       <button class="btn" data-act="b">+1B bolts</button>
-      <button class="btn" data-act="parts">+10 of every part</button>
     </div>
+    <h4 class="adm-h">Parts</h4>
+    <div class="adm-row">
+      <select id="adm-item" aria-label="Part">${itemOpts}</select>
+      <select id="adm-n" aria-label="How many">${GIVE_N.map((n) => `<option value="${n}" ${n === admSel.n ? 'selected' : ''}>×${n}</option>`).join('')}</select>
+      <button class="btn primary" data-act="give">Give me</button>
+    </div>
+    <div class="adm-acts">
+      <button class="btn" data-act="parts">+10 of every part</button>
+      <button class="btn" data-act="restock">Restock shop</button>
+    </div>
+    <h4 class="adm-h">Drive</h4>
+    <div class="adm-row">
+      <select id="adm-zone" aria-label="Zone">${zones.map((z) => `<option value="${z.start}">${esc(z.name)} · ${fmt(z.start)} m</option>`).join('')}</select>
+      <button class="btn primary" data-act="zone">Start a drive here</button>
+    </div>
+    <h4 class="adm-h">Players</h4>
+    <div id="adm-players" class="adm-players"></div>
     <div class="adm-foot"><button class="btn ghost" data-act="lock">Lock admin</button><button class="btn primary" data-close>Done</button></div>
   </div>`, { cls: 'small admin-modal' });
   const bd = openModal;
   const bolts = () => bd.querySelectorAll('.mhead .bolts span').forEach((el) => (el.textContent = fmt(state.bolts)));
   const done = (m) => { commit(); bolts(); toast(m, true); sfx('coin'); };
+  const amount = () => { const v = Math.floor(+$('adm-bolts').value || 0); admSel.bolts = Math.max(0, Math.min(1e15, v)); return admSel.bolts; };
+  $('adm-item').addEventListener('change', (e) => { admSel.item = e.target.value; });
+  $('adm-n').addEventListener('change', (e) => { admSel.n = +e.target.value; });
   bd.querySelectorAll('[data-tog]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.tog;
     o[k] = !o[k];
@@ -446,10 +484,46 @@ export function openAdmin() {
     if (a === 'restock') { restockNow(); done('Shop restocked'); }
     else if (a === 'm') { state.bolts += 1e6; done('+1,000,000 bolts'); }
     else if (a === 'b') { state.bolts += 1e9; done('+1,000,000,000 bolts'); }
+    else if (a === 'addb') { const v = amount(); state.bolts += v; done(`+${fmt(v)} bolts`); }
+    else if (a === 'setb') { const v = amount(); state.bolts = v; done(`Bolts set to ${fmt(v)}`); }
+    else if (a === 'give') { addItem(admSel.item, admSel.n); done(`+${admSel.n} ${ITEMS[admSel.item].name}`); }
     else if (a === 'parts') { for (const id of Object.keys(ITEMS)) addItem(id, 10); done('+10 of every part'); }
+    else if (a === 'zone') { const z = +$('adm-zone').value || 0; closeModal(); if (hooks.driveAt) hooks.driveAt(z); }
     else if (a === 'lock') { state.admin = false; commit(); refreshAdminBtn(); closeModal(); toast('Admin locked. Type the code again to unlock.'); }
   }));
+  renderAdminPlayers();
 }
+// the Players section: send bolts or the chosen part to anyone on Garage Row
+function renderAdminPlayers() {
+  const el = $('adm-players');
+  if (!el) return;
+  if (!net.online) { el.innerHTML = '<p class="note">Players on Garage Row show up here when you’re online.</p>'; return; }
+  const list = [...net.players.values()];
+  const row = (id, name) => `<div class="adm-pl"><span>${esc(name)}</span><button class="btn" data-gift="bolts" data-to="${id}">Send bolts</button><button class="btn" data-gift="item" data-to="${id}">Send part</button></div>`;
+  el.innerHTML = (list.length ? list.map((p) => row(p.id, p.name)).join('') + row('all', 'Everyone') : '<p class="note">Nobody else is on Garage Row right now.</p>')
+    + '<p class="note">Sends the bolts amount or the part and count chosen above.</p>';
+  el.querySelectorAll('[data-gift]').forEach((b) => b.addEventListener('click', () => {
+    const to = b.dataset.to === 'all' ? 'all' : +b.dataset.to;
+    const v = Math.floor(+$('adm-bolts').value || 0);
+    if (b.dataset.gift === 'bolts') { if (v <= 0) { toast('Type an amount of bolts first'); return; } net.send({ t: 'gift', to, bolts: Math.min(1e12, v) }); }
+    else net.send({ t: 'gift', to, item: admSel.item, n: admSel.n });
+    sfx('click');
+  }));
+}
+net.on('join', renderAdminPlayers);
+net.on('leave', renderAdminPlayers);
+net.on('status', renderAdminPlayers);
+net.on('giftok', (m) => toast(`Sent ${m.bolts ? `${fmt(m.bolts)} bolts` : `${m.n} × ${ITEMS[m.item] ? ITEMS[m.item].name : m.item}`} to ${m.to}`, true));
+// receiving a gift from an admin
+net.on('gift', (m) => {
+  const got = [];
+  if (m.bolts > 0) { state.bolts += m.bolts; got.push(`${fmt(m.bolts)} bolts`); }
+  if (m.item && ITEMS[m.item]) { addItem(m.item, m.n); got.push(`${m.n} × ${ITEMS[m.item].name}`); }
+  if (!got.length) return;
+  commit();
+  toast(`🎁 ${m.from} sent you ${got.join(' and ')}!`, true);
+  sfx('legendary');
+});
 
 export function showOffline(amount) {
   modal(`<div class="results"><div class="reason">While you were away</div><div class="big" style="font-size:40px">Your crew hauled scrap</div>

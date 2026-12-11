@@ -551,3 +551,11 @@ body.driving .op-btn.race, body.driving #op-players { display: none; }
 .race-banner .rb-info { display: inline-block; min-width: 9.5em; font-variant-numeric: tabular-nums; }
 .race-banner .rb-title { display: inline-block; min-width: 10.5em; }
 .race-banner .btn[hidden] { display: none; }
+.adm-h { margin: 4px 0 -4px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.adm-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.adm-row input, .adm-row select { flex: 1 1 140px; min-width: 0; background: var(--ink2); border: 2px solid var(--line); border-radius: 10px; padding: 9px 10px; color: var(--cream); font: 700 15px inherit; font-family: inherit; }
+.adm-row select#adm-n { flex: 0 0 auto; }
+.adm-players { display: flex; flex-direction: column; gap: 6px; }
+.adm-pl { display: flex; align-items: center; gap: 8px; background: var(--ink2); border: 2px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 12px; }
+.adm-pl span { flex: 1; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-pl .btn { padding: 6px 10px; font-size: 13px; }

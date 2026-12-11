@@ -93,6 +93,7 @@ function boot() {
     setPaint: (c) => { garage.paint = c; },
     rotate: () => garage.rotate(),
     clear: () => garage.clearAll(),
+    driveAt: (z) => { startDrive(); if (mode === 'drive' && z > 0) drive.warpTo(z); },
   });
 
   function renderRaceRes() {
